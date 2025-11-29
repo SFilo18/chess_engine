@@ -15,4 +15,6 @@ int coord_to_square(char fileChar, char rankChar);
 
 Move parse_uci_move(const std::string& s);
 
+std::vector<Move> load_history(const std::string& filename);
+
 #endif
