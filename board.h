@@ -1,0 +1,1 @@
+//implement a struct board as a 64 cell array, implement struct cell?
