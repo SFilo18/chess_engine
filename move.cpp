@@ -2,7 +2,8 @@
 #include <string>
 #include <vector>
 #include <iostream>
-#include "move.h" 
+#include <fstream>
+#include "board.h"
 
 //helper to convert move from text format to int format used in our board
 int coord_to_square(char fileChar, char rankChar) {
@@ -20,7 +21,7 @@ Move parse_uci_move(const std::string& s) {
     m.from = coord_to_square(s[0], s[1]);
     m.to = coord_to_square(s[2], s[3]);
     m.promo = (s.size() == 5 ? s[4] : '\0');
-    return m
+    return m;
 
 };
 
@@ -28,12 +29,12 @@ Move parse_uci_move(const std::string& s) {
 std::vector<Move> load_history(const std::string& filename) {
     std::ifstream file(filename);
 
-    std::vector<move> moves;
+    std::vector<Move> moves;
     std::string line;
 
     while (std::getline(file, line)) {
         if (line.empty()) {
-            continue
+            continue;
         };
 
         Move m = parse_uci_move(line);
@@ -43,3 +44,23 @@ std::vector<Move> load_history(const std::string& filename) {
     return moves;
 
 };
+
+// Convert Move to UCI string
+std::string move_to_uci(const Move& move) {
+    char from_file = 'a' + file_of(move.from);
+    char from_rank = '1' + rank_of(move.from);
+    char to_file = 'a' + file_of(move.to);
+    char to_rank = '1' + rank_of(move.to);
+    
+    std::string uci_notation;
+    uci_notation += from_file;
+    uci_notation += from_rank;
+    uci_notation += to_file;
+    uci_notation += to_rank;
+    
+    if (move.promo != '\0') {
+        uci_notation += move.promo;
+    }
+    
+    return uci_notation;
+}

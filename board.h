@@ -9,6 +9,9 @@
 #include <vector>
 #include <cctype>
 
+// Forward declaration for Move struct
+struct Move;
+
 //We will use FEN notation to represent the current state of the board and help evaluate next move
 
 enum Piece : uint8_t {
@@ -51,6 +54,7 @@ static inline Piece char_to_piece(char c) {
         default:  return EMPTY;
     }
 }
+
 struct Board {
     std::array<Piece, 64> sq{};      
     Color sideToMove = WHITE;
@@ -64,13 +68,18 @@ struct Board {
     Piece at(int square) const;
     void move_piece(int from, int to);
     bool load_fen(const std::string& fen);
+    
+    // Initialize board to standard starting position
+    void initialize_starting_position();
+    
+    // Apply a move and update all board state
+    void apply_move(const Move& move);
+    
+    // Get opposite color
+    static Color opposite_color(Color c);
 };
 
+// Get color of a piece (works for non-EMPTY pieces)
+Color get_piece_color(Piece p);
 
-// parses incorrectly, need to fix
-// print not working, removed
-// implementation of check needed
-// will try with generating next moves once the evluation function is done
-
-
-#endif 
+#endif
