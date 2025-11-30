@@ -66,3 +66,57 @@ std::vector<int> Pawn::get_attacks(const Board& board, int from_sq) const {
     }
     return attacks;
 }
+
+// Knight
+std::vector<int> Knight::get_pseudo_legal_moves(const Board& board, int from_sq) const {
+    std::vector<int> moves;
+    Color color = ChessPiece::get_piece_color(board.at(from_sq));
+    int file = file_of(from_sq), rank = rank_of(from_sq);
+    int offsets[8][2] = {{-2,-1},{-2,1},{-1,-2},{-1,2},{1,-2},{1,2},{2,-1},{2,1}};
+    
+    for (auto& o : offsets) {
+        int nf = file + o[0], nr = rank + o[1];
+        if (nf >= 0 && nf <= 7 && nr >= 0 && nr <= 7) {
+            int sq = make_sq(nf, nr);
+            if (is_empty(board, sq) || is_enemy(board, sq, color)) moves.push_back(sq);
+        }
+    }
+    return moves;
+}
+
+// Sliding piece helper
+static void add_sliding_moves(std::vector<int>& moves, const Board& board, int from_sq, 
+                              int dirs[][2], int num_dirs) {
+    Color color = ChessPiece::get_piece_color(board.at(from_sq));
+    int file = file_of(from_sq), rank = rank_of(from_sq);
+    
+    for (int i = 0; i < num_dirs; i++) {
+        int nf = file + dirs[i][0], nr = rank + dirs[i][1];
+        while (nf >= 0 && nf <= 7 && nr >= 0 && nr <= 7) {
+            int sq = make_sq(nf, nr);
+            if (ChessPiece::is_empty(board, sq)) {
+                moves.push_back(sq);
+            } else if (ChessPiece::is_enemy(board, sq, color)) {
+                moves.push_back(sq);
+                break;
+            } else break;
+            nf += dirs[i][0]; nr += dirs[i][1];
+        }
+    }
+}
+
+// Bishop
+std::vector<int> Bishop::get_pseudo_legal_moves(const Board& board, int from_sq) const {
+    std::vector<int> moves;
+    int dirs[4][2] = {{-1,-1},{-1,1},{1,-1},{1,1}};
+    add_sliding_moves(moves, board, from_sq, dirs, 4);
+    return moves;
+}
+
+// Rook
+std::vector<int> Rook::get_pseudo_legal_moves(const Board& board, int from_sq) const {
+    std::vector<int> moves;
+    int dirs[4][2] = {{-1,0},{1,0},{0,-1},{0,1}};
+    add_sliding_moves(moves, board, from_sq, dirs, 4);
+    return moves;
+}
