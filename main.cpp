@@ -1,0 +1,63 @@
+#include <iostream>
+#include <string>
+#include <vector>
+#include "board.h"
+#include "move.h"
+#include "movegen.h"
+#include "eval.h"
+
+int main(int argc, char* argv[]) {
+    // Check if history file is provided as argument
+    if (argc != 2) {
+        std::cerr << "Usage: " << argv[0] << " <history_file>" << std::endl;
+        return 1;
+    }
+    
+    std::string history_filename = argv[1];
+    
+    // Step 1: Initialize board to starting position
+    Board current_board;
+    current_board.initialize_starting_position();
+    
+    // Step 2: Load and apply move history
+    std::vector<Move> move_history = load_history(history_filename);
+    for (const Move& historical_move : move_history) {
+        current_board.apply_move(historical_move);
+    }
+    
+    // Step 3: Generate all legal moves for current position
+    std::vector<Move> legal_moves = generate_legal_moves(current_board);
+    
+    // Check if there are any legal moves
+    if (legal_moves.empty()) {
+        // No legal moves available (checkmate or stalemate)
+        std::cerr << "No legal moves available" << std::endl;
+        return 1;
+    }
+    
+    // Step 4: Find best move by evaluation
+    Move best_move = legal_moves[0];
+    int best_evaluation_score = -99999;
+    
+    for (const Move& candidate_move : legal_moves) {
+        // Apply move to a copy of the board
+        Board position_after_move = current_board;
+        position_after_move.apply_move(candidate_move);
+        
+        // Evaluate position from opponent's perspective (they just moved)
+        // Negate to get score from our perspective
+        int move_evaluation = -evaluate_position(position_after_move);
+        
+        // Update best move if this is better
+        if (move_evaluation > best_evaluation_score) {
+            best_evaluation_score = move_evaluation;
+            best_move = candidate_move;
+        }
+    }
+    
+    // Step 5: Output best move in UCI format (single line)
+    std::string best_move_uci = move_to_uci(best_move);
+    std::cout << best_move_uci << std::endl;
+    
+    return 0;
+}
