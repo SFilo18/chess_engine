@@ -164,7 +164,7 @@ void Board::apply_move(const Move& move) {
             case 'q': promo_piece = (piece_color == WHITE) ? WQ : BQ; break;
             case 'r': promo_piece = (piece_color == WHITE) ? WR : BR; break;
             case 'b': promo_piece = (piece_color == WHITE) ? WB : BB; break;
-            case 'n': promo_piece = (piece_color == WHITE) ? WN : BN; break;
+            case 'k': promo_piece = (piece_color == WHITE) ? WN : BN; break;
         }
         sq[move.to] = promo_piece;
         

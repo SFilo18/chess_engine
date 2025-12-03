@@ -20,6 +20,11 @@ Move parse_uci_move(const std::string& s) {
     Move m;
     m.from = coord_to_square(s[0], s[1]);
     m.to = coord_to_square(s[2], s[3]);
+    if (s.size() == 5) {
+        if (s[4] == 'q'||s[4] == 'r'||s[4] == 'b'||s[4] == 'k'||s[4] == '\0') {
+            m.promo = s[4];
+        };
+    };
     m.promo = (s.size() == 5 ? s[4] : '\0');
     return m;
 
@@ -36,7 +41,9 @@ std::vector<Move> load_history(const std::string& filename) {
         if (line.empty()) {
             continue;
         };
-
+        if (!line.empty() && line.back()=='\r') {
+            line.pop_back();
+        };
         Move m = parse_uci_move(line);
         moves.push_back(m);
     };
