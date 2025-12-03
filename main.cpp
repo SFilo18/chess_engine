@@ -1,6 +1,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <random>
 #include "board.h"
 #include "move.h"
 #include "movegen.h"
@@ -53,7 +54,17 @@ int main(int argc, char* argv[]) {
             best_evaluation_score = move_evaluation;
             best_move = candidate_move;
         }
+        // debug code
+        // std::string mvstr = move_to_uci(candidate_move); 
+        // std::cout << mvstr<<' ' << move_evaluation << ' '<<best_evaluation_score<< std::endl;
     }
+
+    if (best_evaluation_score == 0) { 
+        std::random_device rd;
+        std::mt19937 gen(rd());                     
+        std::uniform_int_distribution<size_t> dist(0, legal_moves.size() - 1);
+        best_move = legal_moves[dist(gen)];
+    };
     
     // Step 5: Output best move in UCI format (single line)
     std::string best_move_uci = move_to_uci(best_move);
