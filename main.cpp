@@ -37,17 +37,39 @@ int main(int argc, char* argv[]) {
     }
     
     // Step 4: Find best move by evaluation
-    Move best_move = legal_moves[0];
+    Move best_move{};
     int best_evaluation_score = -99999;
     
     for (const Move& candidate_move : legal_moves) {
-        // Apply move to a copy of the board
-        Board position_after_move = current_board;
-        position_after_move.apply_move(candidate_move);
+        // Track candidate move inside history for downstream calculations
+        move_history.push_back(candidate_move);
+
+        // Rebuild board from updated history so we can score the position
+        Board position_after_move;
+        position_after_move.initialize_starting_position();
+        for (const Move& historical_move : move_history) {
+            position_after_move.apply_move(historical_move);
+        }
         
-        // Evaluate position from opponent's perspective (they just moved)
-        // Negate to get score from our perspective
-        int move_evaluation = -evaluate_position(position_after_move);
+        // Explore opponent replies from the new history position
+        std::vector<Move> opponent_moves = generate_legal_moves(position_after_move);
+
+        // Score from our perspective: opponent chooses the reply that minimizes our eval
+        int move_evaluation = -evaluate_position(position_after_move); // mate/stalemate if opponent has no moves
+        if (!opponent_moves.empty()) {
+            int best_opponent_reply_score = 99999;
+            for (const Move& opponent_move : opponent_moves) {
+                Board response_position = position_after_move;
+                response_position.apply_move(opponent_move);
+
+                // After opponent moves, it's our turn again; lower is better for them
+                int response_evaluation = evaluate_position(response_position);
+                if (response_evaluation < best_opponent_reply_score) {
+                    best_opponent_reply_score = response_evaluation;
+                }
+            }
+            move_evaluation = best_opponent_reply_score;
+        }
         
         // Update best move if this is better
         if (move_evaluation > best_evaluation_score) {
@@ -55,17 +77,20 @@ int main(int argc, char* argv[]) {
             best_move = candidate_move;
         }
         // debug code
-        // std::string mvstr = move_to_uci(candidate_move); 
-        // std::cout << mvstr<<' ' << move_evaluation << ' '<<best_evaluation_score<< std::endl;
+        std::string mvstr = move_to_uci(candidate_move); 
+        std::cout << mvstr<<' ' << move_evaluation << ' '<<best_evaluation_score<< std::endl;
+
+        // Remove candidate before checking next move
+        move_history.pop_back();
     }
 
-    if (best_evaluation_score == 0) { 
-        std::random_device rd;
-        std::mt19937 gen(rd());                     
-        std::uniform_int_distribution<size_t> dist(0, legal_moves.size() - 1);
-        best_move = legal_moves[dist(gen)];
-    };
-    
+    // if (best_evaluation_score == -200) { //weak temporary solution, fix 
+    //     std::random_device rd;
+    //     std::mt19937 gen(rd());                     
+    //     std::uniform_int_distribution<size_t> dist(0, legal_moves.size() - 1);
+    //     best_move = legal_moves[dist(gen)];
+    // };
+    //TODO: fix way to find random move if good move chosen
     // Step 5: Output best move in UCI format (single line)
     std::string best_move_uci = move_to_uci(best_move);
     std::cout << best_move_uci << std::endl;
