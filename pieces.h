@@ -51,6 +51,7 @@ public:
 class King   : public ChessPiece {
 public:
     std::vector<int> get_pseudo_legal_moves(const Board& board, int from_sq) const override;
+    std::vector<int> get_attacks(const Board& board, int from_sq) const override;
 };
 
 // Returns a (shared) handler object for a piece type, or nullptr for EMPTY.

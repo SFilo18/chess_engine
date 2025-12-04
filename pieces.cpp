@@ -165,7 +165,7 @@ std::vector<int> Queen::get_pseudo_legal_moves(const Board& board, int from_sq) 
 
 // ---------------- King ----------------
 
-std::vector<int> King::get_pseudo_legal_moves(const Board& board, int from_sq) const {
+static std::vector<int> king_normal_moves(const Board& board, int from_sq) {
     std::vector<int> moves;
     Color color = ChessPiece::get_piece_color(board.at(from_sq));
     int f = file_of(from_sq);
@@ -186,18 +186,21 @@ std::vector<int> King::get_pseudo_legal_moves(const Board& board, int from_sq) c
         }
     }
 
-    // Castling (pseudo-legal: we don't check if king passes through check here;
-    // that is handled in is_move_legal)
+    return moves;
+}
+
+std::vector<int> King::get_pseudo_legal_moves(const Board& board, int from_sq) const {
+    std::vector<int> moves = king_normal_moves(board, from_sq);
+    Color color = ChessPiece::get_piece_color(board.at(from_sq));
+
+    // Castling
     if (color == WHITE) {
-        // White king on e1
         if (from_sq == make_sq(4,0)) {
-            // King-side
             if ((board.castlingRights & WK_CA) &&
                 ChessPiece::is_empty(board, make_sq(5,0)) &&
                 ChessPiece::is_empty(board, make_sq(6,0))) {
                 moves.push_back(make_sq(6,0));
             }
-            // Queen-side
             if ((board.castlingRights & WQ_CA) &&
                 ChessPiece::is_empty(board, make_sq(1,0)) &&
                 ChessPiece::is_empty(board, make_sq(2,0)) &&
@@ -206,15 +209,12 @@ std::vector<int> King::get_pseudo_legal_moves(const Board& board, int from_sq) c
             }
         }
     } else {
-        // Black king on e8
         if (from_sq == make_sq(4,7)) {
-            // King-side
             if ((board.castlingRights & BK_CA) &&
                 ChessPiece::is_empty(board, make_sq(5,7)) &&
                 ChessPiece::is_empty(board, make_sq(6,7))) {
                 moves.push_back(make_sq(6,7));
             }
-            // Queen-side
             if ((board.castlingRights & BQ_CA) &&
                 ChessPiece::is_empty(board, make_sq(1,7)) &&
                 ChessPiece::is_empty(board, make_sq(2,7)) &&
@@ -225,6 +225,10 @@ std::vector<int> King::get_pseudo_legal_moves(const Board& board, int from_sq) c
     }
 
     return moves;
+}
+
+std::vector<int> King::get_attacks(const Board& board, int from_sq) const {
+    return king_normal_moves(board, from_sq);
 }
 
 // ------------- Piece handlers and helpers -------------

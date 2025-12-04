@@ -5,7 +5,7 @@
 
 std::vector<Move> generate_pseudo_legal_moves(const Board& board) {
     std::vector<Move> pseudo_legal_moves;
-    
+
     for (int square = 0; square < 64; ++square) {
         Piece piece_at_square = board.sq[square];
         if (piece_at_square == EMPTY) continue;
@@ -18,13 +18,11 @@ std::vector<Move> generate_pseudo_legal_moves(const Board& board) {
 
         std::vector<int> dests = handler->get_pseudo_legal_moves(board, square);
         for (int to_sq : dests) {
-            // Handle promotions
             bool is_pawn = (piece_at_square == WP || piece_at_square == BP);
             int to_rank = rank_of(to_sq);
             if (is_pawn &&
                 ((piece_at_square == WP && to_rank == 7) ||
                  (piece_at_square == BP && to_rank == 0))) {
-                // Promotion moves: by spec we use 'q' and 'k'
                 Move m1{square, to_sq, 'q'};
                 Move m2{square, to_sq, 'k'};
                 pseudo_legal_moves.push_back(m1);
@@ -44,7 +42,7 @@ bool is_move_legal(const Board& board, const Move& move) {
     Color moving = board.sideToMove;
     Piece p = board.sq[move.from];
 
-    // Special case: castling – make sure king does not pass through check
+    // Castling: make sure king does not pass through check
     if ((p == WK || p == BK) &&
         std::abs(file_of(move.to) - file_of(move.from)) == 2) {
         Color enemy = (moving == WHITE) ? BLACK : WHITE;
@@ -61,7 +59,6 @@ bool is_move_legal(const Board& board, const Move& move) {
 
     tmp.apply_move(move);
 
-    // We want to know if the moving side's king is in check after the move.
     tmp.sideToMove = moving;
     return !is_in_check(tmp);
 }
