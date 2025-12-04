@@ -1,4 +1,26 @@
+# Build artifacts
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# Compiled binaries / executables
 *.o
-/stonkfish
-/build
-/.vscode
+stonkfish
+stonkfish.exe
+*.out
+
+# Debug files
+*.log
+
+# Editor/temp files
+*.swp
+*.tmp
+*.bak
+
+# CLion / JetBrains
+.idea/
+
+# VS Code
+.vscode/
