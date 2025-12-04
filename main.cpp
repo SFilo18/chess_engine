@@ -2,19 +2,35 @@
 #include <string>
 #include <vector>
 #include <random>
+#include <fstream>
 #include "board.h"
 #include "move.h"
 #include "movegen.h"
 #include "eval.h"
 
 int main(int argc, char* argv[]) {
+    std::string history_filename;
+    std::string output_filename;
     // Check if history file is provided as argument
-    if (argc != 2) {
-        std::cerr << "Usage: " << argv[0] << " <history_file>" << std::endl;
-        return 1;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-H" && i + 1 < argc) {
+            history_filename = argv[++i];
+        } else if (arg == "-m" && i + 1 < argc) {
+            output_filename = argv[++i];
+        } else {
+            std::cerr << "Usage: " << argv[0]
+                      << " -H <history_file> -m <output_file>\n";
+            return 1;
+        }
     }
     
-    std::string history_filename = argv[1];
+    if (history_filename.empty() || output_filename.empty()) {
+        std::cerr << "Usage: " << argv[0]
+                  << " -H <history_file> -m <output_file>\n";
+        return 1;
+    }
     
     // Step 1: Initialize board to starting position
     Board current_board;
@@ -68,7 +84,11 @@ int main(int argc, char* argv[]) {
     
     // Step 5: Output best move in UCI format (single line)
     std::string best_move_uci = move_to_uci(best_move);
-    std::cout << best_move_uci << std::endl;
-    
+    std::ofstream out(output_filename);
+    if (!out) {
+        std::cerr << "Could not open output file: " << output_filename << "\n";
+        return 1;
+    }
+    out << best_move_uci << '\n';
     return 0;
 }
