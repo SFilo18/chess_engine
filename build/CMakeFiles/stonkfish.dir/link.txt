@@ -1,1 +1,0 @@
-/usr/bin/c++ CMakeFiles/stonkfish.dir/main.cpp.o CMakeFiles/stonkfish.dir/board.cpp.o CMakeFiles/stonkfish.dir/move.cpp.o CMakeFiles/stonkfish.dir/movegen.cpp.o CMakeFiles/stonkfish.dir/eval.cpp.o CMakeFiles/stonkfish.dir/pieces.cpp.o -o stonkfish 

@@ -1,3 +1,0 @@
-/home/filippo/stonkfish/build/CMakeFiles/stonkfish.dir
-/home/filippo/stonkfish/build/CMakeFiles/edit_cache.dir
-/home/filippo/stonkfish/build/CMakeFiles/rebuild_cache.dir
