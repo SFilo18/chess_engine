@@ -136,11 +136,6 @@ int main(int argc, char* argv[]) {
         if (!time_over) {
             best_move_overall = best_move_this_depth;
             best_score_overall = best_score_this_depth;
-
-            // Optional debug info to stderr:
-            // std::cerr << "Completed depth " << depth
-            //           << " best score " << best_score_overall
-            //           << " move " << move_to_uci(best_move_overall) << "\n";
         }
     }
 

@@ -6,7 +6,7 @@
 
 namespace {
 
-// Base piece values (Sunfish-style, in centipawns)
+// Base piece values inspired by sunfish
 constexpr int PAWN_VALUE   = 100;
 constexpr int KNIGHT_VALUE = 280;
 constexpr int BISHOP_VALUE = 320;
@@ -14,7 +14,7 @@ constexpr int ROOK_VALUE   = 479;
 constexpr int QUEEN_VALUE  = 929;
 constexpr int KING_VALUE   = 60000;
 
-// Piece–square tables from Sunfish, 8x8 from White's point of view.
+// Piece–square tables, 8x8 from White's point of view.
 // Index 0..63 corresponds to: a8..h8, a7..h7, ..., a1..h1
 
 static const int PST_PAWN[64] = {
@@ -93,7 +93,7 @@ inline int pst_index_white(int sq) {
 
 // For Black we rotate the square 180 degrees and then use the same PST.
 inline int pst_index_black(int sq) {
-    int sq_rot = 63 - sq;       // 180-degree rotation
+    int sq_rot = 63 - sq;       // 180-degree rotation instead of black-white tracking
     int f = file_of(sq_rot);
     int r = rank_of(sq_rot);
     return (7 - r) * 8 + f;
@@ -166,4 +166,8 @@ int evaluate_position(const Board& board) {
 }
 
 
-// should reward reducing number of legal moves for opponent king
+// should reward reducing number of legal moves for opponent king, to implement
+// to implement endgames
+// to implement rewarding reduction in number of pieces
+// to implement rewarding not making draws from 50 move rule
+//is taking way too long
