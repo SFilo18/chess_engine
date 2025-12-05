@@ -4,78 +4,166 @@
 #include "movegen.h"
 #include <vector>
 
+namespace {
+
+// Base piece values (Sunfish-style, in centipawns)
+constexpr int PAWN_VALUE   = 100;
+constexpr int KNIGHT_VALUE = 280;
+constexpr int BISHOP_VALUE = 320;
+constexpr int ROOK_VALUE   = 479;
+constexpr int QUEEN_VALUE  = 929;
+constexpr int KING_VALUE   = 60000;
+
+// Piece–square tables from Sunfish, 8x8 from White's point of view.
+// Index 0..63 corresponds to: a8..h8, a7..h7, ..., a1..h1
+
+static const int PST_PAWN[64] = {
+     0,   0,   0,   0,   0,   0,   0,   0,
+    78,  83,  86,  73, 102,  82,  85,  90,
+     7,  29,  21,  44,  40,  31,  44,   7,
+   -17,  16,  -2,  15,  14,   0,  15, -13,
+   -26,   3,  10,   9,   6,   1,   0, -23,
+   -22,   9,   5, -11, -10,  -2,   3, -19,
+   -31,   8,  -7, -37, -36, -14,   3, -31,
+     0,   0,   0,   0,   0,   0,   0,   0
+};
+
+static const int PST_KNIGHT[64] = {
+   -66, -53, -75, -75, -10, -55, -58, -70,
+    -3,  -6, 100, -36,   4,  62,  -4, -14,
+    10,  67,   1,  74,  73,  27,  62,  -2,
+    24,  24,  45,  37,  33,  41,  25,  17,
+    -1,   5,  31,  21,  22,  35,   2,   0,
+   -18,  10,  13,  22,  18,  15,  11, -14,
+   -23, -15,   2,   0,   2,   0, -23, -20,
+   -74, -23, -26, -24, -19, -35, -22, -69
+};
+
+static const int PST_BISHOP[64] = {
+   -59, -78, -82, -76, -23,-107, -37, -50,
+   -11,  20,  35, -42, -39,  31,   2, -22,
+    -9,  39, -32,  41,  52, -10,  28, -14,
+    25,  17,  20,  34,  26,  25,  15,  10,
+    13,  10,  17,  23,  17,  16,   0,   7,
+    14,  25,  24,  15,   8,  25,  20,  15,
+    19,  20,  11,   6,   7,   6,  20,  16,
+    -7,   2, -15, -12, -14, -15, -10, -10
+};
+
+static const int PST_ROOK[64] = {
+    35,  29,  33,   4,  37,  33,  56,  50,
+    55,  29,  56,  67,  55,  62,  34,  60,
+    19,  35,  28,  33,  45,  27,  25,  15,
+     0,   5,  16,  13,  18,  -4,  -9,  -6,
+   -28, -35, -16, -21, -13, -29, -46, -30,
+   -42, -28, -42, -25, -25, -35, -26, -46,
+   -53, -38, -31, -26, -29, -43, -44, -53,
+   -30, -24, -18,   5,  -2, -18, -31, -32
+};
+
+static const int PST_QUEEN[64] = {
+     6,   1,  -8,-104,  69,  24,  88,  26,
+    14,  32,  60, -10,  20,  76,  57,  24,
+    -2,  43,  32,  60,  72,  63,  43,   2,
+     1, -16,  22,  17,  25,  20, -13,  -6,
+   -14, -15,  -2,  -5,  -1, -10, -20, -22,
+   -30,  -6, -13, -11, -16, -11, -16, -27,
+   -36, -18,   0, -19, -15, -15, -21, -38,
+   -39, -30, -31, -13, -31, -36, -34, -42
+};
+
+static const int PST_KING[64] = {
+     4,  54,  47, -99, -99,  60,  83, -62,
+   -32,  10,  55,  56,  56,  55,  10,   3,
+   -62,  12, -57,  44, -67,  28,  37, -31,
+   -55,  50,  11,  -4, -19,  13,   0, -49,
+   -55, -43, -52, -28, -51, -47,  -8, -50,
+   -47, -42, -43, -79, -64, -32, -29, -32,
+    -4,   3, -14, -50, -57, -18,  13,   4,
+    17,  30,  -3, -14,   6,  -1,  40,  18
+};
+
+// Map our 0..63 board index (a1=0, ..., h8=63) to a PST index
+// White PST uses a8..h8 as first row, so we flip the rank.
+inline int pst_index_white(int sq) {
+    int f = file_of(sq); // 0..7
+    int r = rank_of(sq); // 0..7
+    return (7 - r) * 8 + f;
+}
+
+// For Black we rotate the square 180 degrees and then use the same PST.
+inline int pst_index_black(int sq) {
+    int sq_rot = 63 - sq;       // 180-degree rotation
+    int f = file_of(sq_rot);
+    int r = rank_of(sq_rot);
+    return (7 - r) * 8 + f;
+}
+
+inline int piece_square_value(Piece p, int sq) {
+    bool white = (p >= WP && p <= WK);
+    int idx = white ? pst_index_white(sq) : pst_index_black(sq);
+
+    switch (p) {
+        case WP: case BP: return PAWN_VALUE   + PST_PAWN[idx];
+        case WN: case BN: return KNIGHT_VALUE + PST_KNIGHT[idx];
+        case WB: case BB: return BISHOP_VALUE + PST_BISHOP[idx];
+        case WR: case BR: return ROOK_VALUE   + PST_ROOK[idx];
+        case WQ: case BQ: return QUEEN_VALUE  + PST_QUEEN[idx];
+        case WK: case BK: return KING_VALUE   + PST_KING[idx];
+        default: return 0;
+    }
+}
+
+} // anonymous namespace
+
 int evaluate_position(const Board& board) {
-    // Step 1: Calculate material for both sides
-    int white_material_score = 0;
-    int black_material_score = 0;
-    
-    for (int square = 0; square < 64; square++) {
-        Piece piece_at_square = board.sq[square];
-        
-        // Skip empty squares
-        if (piece_at_square == EMPTY) {
-            continue;
-        }
-        
-        // Get piece value from peer's function
-        int piece_value = get_piece_value(piece_at_square);
-        
-        // Add to appropriate side's total
-        Color piece_color = get_piece_color(piece_at_square);
-        if (piece_color == WHITE) {
-            white_material_score += piece_value;
-        } else {
-            black_material_score += piece_value;
-        }
+    // 1) Material + PST for both sides
+    int white_score = 0;
+    int black_score = 0;
+
+    for (int square = 0; square < 64; ++square) {
+        Piece p = board.sq[square];
+        if (p == EMPTY) continue;
+        int v = piece_square_value(p, square);
+        if (get_piece_color(p) == WHITE)
+            white_score += v;
+        else
+            black_score += v;
     }
-    
-    // Step 2: Calculate material advantage from our perspective
-    int our_material_score;
-    int opponent_material_score;
-    
-    if (board.sideToMove == WHITE) {
-        our_material_score = white_material_score;
-        opponent_material_score = black_material_score;
-    } else {
-        our_material_score = black_material_score;
-        opponent_material_score = white_material_score;
-    }
-    
-    int material_advantage = our_material_score - opponent_material_score;
-    
-    // Step 3: Check for checkmate or stalemate
-    std::vector<Move> our_legal_moves = generate_legal_moves(board);
-    
-    // If we have no legal moves
-    if (our_legal_moves.empty()) {
+
+    int material_advantage;
+    if (board.sideToMove == WHITE)
+        material_advantage = white_score - black_score;
+    else
+        material_advantage = black_score - white_score;
+
+    // 2) Detect if the side to move is already checkmated or stalemated
+    std::vector<Move> legal_moves = generate_legal_moves(board);
+    if (legal_moves.empty()) {
         if (is_in_check(board)) {
-            // We are checkmated - worst possible position
-            return -10000;
+            // Side to move is mated
+            return -1000000;
         } else {
-            // Stalemate - draw
+            // Stalemate
             return 0;
         }
     }
-    
-    // Step 4: Check if we can deliver checkmate with any move
+
+    // 3) Small "mate in one" bonus: if side to move can immediately checkmate
     int checkmate_bonus = 0;
-    
-    for (const Move& candidate_move : our_legal_moves) {
-        // Make the move on a copy of the board
+    for (const Move& candidate_move : legal_moves) {
         Board position_after_move = board;
         position_after_move.apply_move(candidate_move);
-        
-        // Check if opponent has any legal moves
-        std::vector<Move> opponent_legal_moves = generate_legal_moves(position_after_move);
-        
-        // If opponent has no legal moves AND is in check, this is checkmate
-        if (opponent_legal_moves.empty() && is_in_check(position_after_move)) {
-            checkmate_bonus = 100;
-            break;  // Found a checkmate move, no need to check further
+
+        std::vector<Move> opponent_moves = generate_legal_moves(position_after_move);
+        if (opponent_moves.empty() && is_in_check(position_after_move)) {
+            checkmate_bonus = 500;
+            break;
         }
     }
-    
-    // Step 5: Return total evaluation
-    int total_evaluation = material_advantage + checkmate_bonus;
-    return total_evaluation;
+
+    return material_advantage + checkmate_bonus;
 }
+
+
+// should reward reducing number of legal moves for opponent king

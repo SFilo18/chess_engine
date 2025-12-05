@@ -14,4 +14,4 @@ bool is_move_legal(const Board& board, const Move& move);
 // Generate all legal moves (filters pseudo-legal to remove checks)
 std::vector<Move> generate_legal_moves(const Board& board);
 
-#endif
+#endif // MOVEGEN_H

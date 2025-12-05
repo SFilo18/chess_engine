@@ -1,73 +1,60 @@
 #include "move.h"
-#include <string>
-#include <vector>
-#include <iostream>
-#include <fstream>
 #include "board.h"
+#include <fstream>
+#include <iostream>
 
-//helper to convert move from text format to int format used in our board
+// helper to convert coordinates to internal square index
 int coord_to_square(char fileChar, char rankChar) {
+    int file = fileChar - 'a';   // 'a' -> 0, ..., 'h' -> 7
+    int rank = rankChar - '1';   // '1' -> 0, ..., '8' -> 7
+    return make_sq(file, rank);
+}
 
-    int file = fileChar - 'a';
-    int rank = rankChar - '1';
-    return rank*8 + file;
-
-};
-
-//creates a Move from its uci representation
 Move parse_uci_move(const std::string& s) {
-    
-    Move m;
+    Move m{};
+    if (s.size() < 4) {
+        m.from = m.to = 0;
+        m.promo = '\0';
+        return m;
+    }
     m.from = coord_to_square(s[0], s[1]);
-    m.to = coord_to_square(s[2], s[3]);
-    if (s.size() == 5) {
-        if (s[4] == 'q'||s[4] == 'r'||s[4] == 'b'||s[4] == 'k'||s[4] == '\0') {
-            m.promo = s[4];
-        };
-    };
-    m.promo = (s.size() == 5 ? s[4] : '\0');
+    m.to   = coord_to_square(s[2], s[3]);
+    m.promo = (s.size() >= 5 ? s[4] : '\0');
     return m;
+}
 
-};
-
-//parses history file and builds a vector of all moves in it
 std::vector<Move> load_history(const std::string& filename) {
-    std::ifstream file(filename);
-
     std::vector<Move> moves;
+    std::ifstream in(filename);
+    if (!in) {
+        std::cerr << "Could not open history file: " << filename << "\n";
+        return moves;
+    }
     std::string line;
-
-    while (std::getline(file, line)) {
-        if (line.empty()) {
-            continue;
-        };
-        if (!line.empty() && line.back()=='\r') {
+    while (std::getline(in, line)) {
+        // Remove potential CR from Windows line endings
+        if (!line.empty() && line.back() == '\r') {
             line.pop_back();
-        };
-        Move m = parse_uci_move(line);
-        moves.push_back(m);
-    };
-
+        }
+        if (line.empty()) continue;
+        moves.push_back(parse_uci_move(line));
+    }
     return moves;
+}
 
-};
-
-// Convert Move to UCI string
 std::string move_to_uci(const Move& move) {
     char from_file = 'a' + file_of(move.from);
     char from_rank = '1' + rank_of(move.from);
-    char to_file = 'a' + file_of(move.to);
-    char to_rank = '1' + rank_of(move.to);
-    
-    std::string uci_notation;
-    uci_notation += from_file;
-    uci_notation += from_rank;
-    uci_notation += to_file;
-    uci_notation += to_rank;
-    
+    char to_file   = 'a' + file_of(move.to);
+    char to_rank   = '1' + rank_of(move.to);
+
+    std::string s;
+    s += from_file;
+    s += from_rank;
+    s += to_file;
+    s += to_rank;
     if (move.promo != '\0') {
-        uci_notation += move.promo;
+        s += move.promo;
     }
-    
-    return uci_notation;
+    return s;
 }
