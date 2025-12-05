@@ -24,3 +24,13 @@ stonkfish.exe
 
 # VS Code
 .vscode/
+
+*.py
+
+# Compiled binaries / executables
+*.o
+stonkfish
+random_player
+stonkfish.exe
+*.out
+
