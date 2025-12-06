@@ -12,4 +12,5 @@ add_executable(stonkfish
     movegen.cpp
     eval.cpp
     pieces.cpp
+    openings.cpp
 )
