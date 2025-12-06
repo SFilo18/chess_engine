@@ -102,9 +102,9 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    // 4) Set up time control: 7 seconds from now
+    // 4) Set up time control: 9 seconds from now
     auto start = std::chrono::steady_clock::now();
-    time_limit = start + std::chrono::seconds(1);
+    time_limit = start + std::chrono::seconds(9);
     time_over = false;
 
     Move best_move_overall = legal_moves[0];
