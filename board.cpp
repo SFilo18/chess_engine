@@ -267,6 +267,9 @@ Color Board::opposite_color(Color c) {
 }
 
 Color get_piece_color(Piece p) {
-    if (p == EMPTY) return WHITE; // shouldn't be called with EMPTY, but default
+    if (p == EMPTY) return WHITE; 
     return (p >= BP) ? BLACK : WHITE;
 }
+
+
+// promotions not yet used by our engine?

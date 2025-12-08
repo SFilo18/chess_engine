@@ -9,5 +9,5 @@ Week 2:
 Week 3:
 
 - Implemented standard negamax and used it to find good moves. 
-- Since it takes too long to run, implemented a time cutoff
-- Aim next week to optimize negamax
+- Since it takes too long to run, implemented a time cutoff.
+- Aim next week to optimize negamax.

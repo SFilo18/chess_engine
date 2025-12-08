@@ -114,7 +114,7 @@ inline int piece_square_value(Piece p, int sq) {
     }
 }
 
-} // anonymous namespace
+} 
 
 int evaluate_position(const Board& board) {
     // 1) Material + PST for both sides
@@ -130,7 +130,7 @@ int evaluate_position(const Board& board) {
         else
             black_score += v;
     }
-
+    // Always from POV of side to move
     int material_advantage;
     if (board.sideToMove == WHITE)
         material_advantage = white_score - black_score;
@@ -170,4 +170,4 @@ int evaluate_position(const Board& board) {
 // to implement endgames
 // to implement rewarding reduction in number of pieces
 // to implement rewarding not making draws from 50 move rule
-//is taking way too long
+// negamax is taking way too long

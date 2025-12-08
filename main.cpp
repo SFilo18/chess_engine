@@ -92,7 +92,7 @@ int main(int argc, char* argv[]) {
     std::vector<Move> legal_moves = generate_legal_moves(board);
 
     if (legal_moves.empty()) {
-        // No legal moves: output "(none)" for now
+        // No legal moves: checkmate
         std::ofstream out(output_filename);
         if (!out) {
             std::cerr << "Could not open output file: " << output_filename << "\n";
