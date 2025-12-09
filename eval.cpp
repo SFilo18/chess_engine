@@ -4,8 +4,6 @@
 #include "movegen.h"
 #include <vector>
 
-namespace {
-
 // Base piece values inspired by sunfish
 constexpr int PAWN_VALUE   = 100;
 constexpr int KNIGHT_VALUE = 280;
@@ -100,8 +98,8 @@ inline int pst_index_black(int sq) {
 }
 
 inline int piece_square_value(Piece p, int sq) {
-    bool white = (p >= WP && p <= WK);
-    int idx = white ? pst_index_white(sq) : pst_index_black(sq);
+    bool at_white = (p >= WP && p <= WK);
+    int idx = at_white ? pst_index_white(sq) : pst_index_black(sq);
 
     switch (p) {
         case WP: case BP: return PAWN_VALUE   + PST_PAWN[idx];
@@ -111,10 +109,9 @@ inline int piece_square_value(Piece p, int sq) {
         case WQ: case BQ: return QUEEN_VALUE  + PST_QUEEN[idx];
         case WK: case BK: return KING_VALUE   + PST_KING[idx];
         default: return 0;
-    }
+    };
 }
 
-} 
 
 int evaluate_position(const Board& board) {
     // 1) Material + PST for both sides
@@ -125,10 +122,11 @@ int evaluate_position(const Board& board) {
         Piece p = board.sq[square];
         if (p == EMPTY) continue;
         int v = piece_square_value(p, square);
-        if (get_piece_color(p) == WHITE)
+        if (get_piece_color(p) == WHITE) {
             white_score += v;
-        else
+        } else {
             black_score += v;
+        }
     }
     // Always from POV of side to move
     int material_advantage;
@@ -145,7 +143,7 @@ int evaluate_position(const Board& board) {
             return -1000000;
         } else {
             // Stalemate
-            return 0;
+            return -100;
         }
     }
 
@@ -162,12 +160,21 @@ int evaluate_position(const Board& board) {
         }
     }
 
-    return material_advantage + checkmate_bonus;
+    // 4) Manually added negative points to avoid stalemates via the 50 move rule
+    int halfmoves_bonus = 0;
+    if (board.halfmoveClock <= 40) {
+        halfmoves_bonus = 10;
+    }
+    else {
+        for (int i =40; i < board.halfmoveClock; i++) {
+            halfmoves_bonus -= 5;
+        }
+    }
+
+    return material_advantage + checkmate_bonus + halfmoves_bonus;
 }
 
 
-// should reward reducing number of legal moves for opponent king, to implement
-// to implement endgames
-// to implement rewarding reduction in number of pieces
-// to implement rewarding not making draws from 50 move rule
+// should reward reducing number of legal moves for opponent king, to implement : Negamax takes care of this 
+// to implement rewarding not making draws from 50 move rule: done
 // negamax is taking way too long

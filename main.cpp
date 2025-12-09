@@ -59,6 +59,7 @@ int negamax(Board board, int depth, int alpha, int beta) {
 
 } 
 
+
 int main(int argc, char* argv[]) {
     std::string history_filename;
     std::string output_filename;
@@ -104,7 +105,7 @@ int main(int argc, char* argv[]) {
 
     // 4) Set up time control: 9 seconds from now
     auto start = std::chrono::steady_clock::now();
-    time_limit = start + std::chrono::seconds(9);
+    time_limit = start + std::chrono::seconds(2);
     time_over = false;
 
     Move best_move_overall = legal_moves[0];
