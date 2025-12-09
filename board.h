@@ -9,10 +9,11 @@
 struct Move;
 
 // Piece codes. 0 = EMPTY, then White pieces, then Black pieces.
+// Initialize board with EMPTY.
 enum Piece : std::uint8_t {
-    EMPTY = 0,
-    WP, WN, WB, WR, WQ, WK,
-    BP, BN, BB, BR, BQ, BK
+    EMPTY=0,
+    WP=1, WN=2, WB=3, WR=4, WQ=5, WK=6,
+    BP=7, BN=8, BB=9, BR=10, BQ=11, BK=12
 };
 
 enum Color : std::uint8_t {
@@ -29,9 +30,9 @@ enum Castling : std::uint8_t {
 };
 
 // Square helpers. Squares are 0..63 with a1 = 0, h1 = 7, a8 = 56, h8 = 63.
-inline int file_of(int sq) { return sq & 7; }
+inline int file_of(int sq) { return sq % 8; }
 inline int rank_of(int sq) { return sq >> 3; }
-inline int make_sq(int file, int rank) { return (rank << 3) | file; }
+inline int make_sq(int file, int rank) { return ((rank*8) + file); }
 inline bool on_board(int sq) { return sq >= 0 && sq < 64; }
 
 // Board representation
@@ -43,7 +44,7 @@ struct Board {
     int halfmoveClock = 0;        // for 50-move rule
     int fullmoveNumber = 1;       // starts at 1
 
-    // Safe read: returns EMPTY if out of range
+    // Get the piece at square with EMPTY if out of bounds or no piece
     inline Piece at(int square) const {
         return on_board(square) ? sq[square] : EMPTY;
     }

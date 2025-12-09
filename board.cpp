@@ -5,7 +5,9 @@
 #include <cstdlib>
 
 void Board::clear() {
-    sq.fill(EMPTY);
+    for (int i = 0; i < 64; ++i) {
+        sq[i] = EMPTY;
+    };
     sideToMove = WHITE;
     castlingRights = 0;
     enPassantSq = -1;
@@ -50,16 +52,60 @@ void Board::initialize_starting_position() {
     fullmoveNumber = 1;
 }
 
-// Very small FEN parser covering normal fields:
-// pieces side-to-move castling en-passant halfmove fullmove
+int char_to_digit(char c) {
+    switch (c) {
+        case '0': return 0;
+        case '1': return 1;
+        case '2': return 2;
+        case '3': return 3;
+        case '4': return 4;
+        case '5': return 5;
+        case '6': return 6;
+        case '7': return 7;
+        case '8': return 8;
+        case '9': return 9;
+        default:  return 0; 
+    }
+}
+
+std::vector<std::string> split_spaces(const std::string& s) {
+    std::vector<std::string> tokens;
+    std::string cur;
+    for (char c : s) {
+        if (c == ' ') {
+            if (!cur.empty()) {
+                tokens.push_back(cur);
+                cur.clear();
+            }
+        } else {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) {
+        tokens.push_back(cur);
+    }
+    return tokens;
+}
+
+
+
+// Convert FEN string to a board
 bool Board::load_fen(const std::string& fen) {
     clear();
 
-    std::istringstream iss(fen);
-    std::string placement, stm, cast, enp;
-    if (!(iss >> placement >> stm >> cast >> enp >> halfmoveClock >> fullmoveNumber)) {
+    std::vector<std::string> elements = split_spaces(fen);
+
+    // We need exactly 6 fields (placement, stm, castling, enp, halfmove, fullmove)
+    if (elements.size() < 6) {
         return false;
     }
+
+    std::string placement = elements[0];
+    std::string stm       = elements[1];
+    std::string cast      = elements[2];
+    std::string enp       = elements[3];
+    halfmoveClock  = std::stoi(elements[4]);
+    fullmoveNumber = std::stoi(elements[5]);
 
     int rank = 7;
     int file = 0;
@@ -71,7 +117,7 @@ bool Board::load_fen(const std::string& fen) {
             continue;
         }
         if (std::isdigit(static_cast<unsigned char>(c))) {
-            file += c - '0';
+            file += char_to_digit(c);
         } else {
             if (file > 7 || rank < 0) return false;
             int s = make_sq(file, rank);
@@ -99,11 +145,17 @@ bool Board::load_fen(const std::string& fen) {
     sideToMove = (stm == "w" ? WHITE : BLACK);
 
     castlingRights = 0;
-    if (cast.find('K') != std::string::npos) castlingRights |= WK_CA;
-    if (cast.find('Q') != std::string::npos) castlingRights |= WQ_CA;
-    if (cast.find('k') != std::string::npos) castlingRights |= BK_CA;
-    if (cast.find('q') != std::string::npos) castlingRights |= BQ_CA;
 
+    for (char c : cast) {
+        switch (c) {
+            case 'K': castlingRights |= WK_CA; break;
+            case 'Q': castlingRights |= WQ_CA; break;
+            case 'k': castlingRights |= BK_CA; break;
+            case 'q': castlingRights |= BQ_CA; break;
+            case '-': break;                 // no rights
+            default:  break;                 // ignore other characters
+            }
+    }
     if (enp == "-") {
         enPassantSq = -1;
     } else if (enp.size() == 2) {
