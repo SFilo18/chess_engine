@@ -1,40 +1,231 @@
 #include "movegen.h"
 #include "pieces.h"
+#include "attacks.h"
 #include <vector>
 #include <cstdlib>
 
-std::vector<Move> generate_pseudo_legal_moves(const Board& board) {
-    std::vector<Move> pseudo_legal_moves;
+// ==== BITBOARD MOVE GENERATION ====
+// Much faster than looping through all squares
 
-    for (int square = 0; square < 64; ++square) {
-        Piece piece_at_square = board.sq[square];
-        if (piece_at_square == EMPTY) continue;
+// Helper to get rank bitboard
+static Bitboard rank_bb(int rank) {
+    return 0xFFULL << (rank * 8);
+}
 
-        Color piece_color = get_piece_color(piece_at_square);
-        if (piece_color != board.sideToMove) continue;
+// Helper to add all moves from a bitboard of targets
+static void add_moves(std::vector<Move>& moves, int from, Bitboard targets) {
+    while (targets) {
+        int to = pop_lsb(targets);
+        moves.push_back({from, to, '\0'});
+    }
+}
 
-        ChessPiece* handler = get_piece_handler(piece_at_square);
-        if (!handler) continue;
+// Pawn moves - uses parallel bit shifts instead of loops
+static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves) {
+    Color us = board.sideToMove;
+    Color them = (us == WHITE) ? BLACK : WHITE;
+    
+    Bitboard our_pawns = board.pieces[PT_PAWN] & board.colors[us];
+    Bitboard empty = ~board.occupied;
+    Bitboard enemies = board.colors[them];
+    
+    int up = (us == WHITE) ? 8 : -8;  // Direction pawns move
+    int start_rank = (us == WHITE) ? 1 : 6;
+    int promo_rank = (us == WHITE) ? 7 : 0;
+    
+    // Single pushes
+    Bitboard push_targets = (us == WHITE) 
+        ? (our_pawns << 8) & empty 
+        : (our_pawns >> 8) & empty;
+    
+    Bitboard push_pawns = (us == WHITE) 
+        ? (push_targets >> 8) 
+        : (push_targets << 8);
+    
+    while (push_targets) {
+        int to = pop_lsb(push_targets);
+        int from = to - up;
+        
+        // Check for promotion
+        if (rank_of(to) == promo_rank) {
+            moves.push_back({from, to, 'q'});
+            moves.push_back({from, to, 'k'});  // knight
+        } else {
+            moves.push_back({from, to, '\0'});
+        }
+    }
+    
+    // Double pushes (pawns on start rank)
+    Bitboard double_push_targets = (us == WHITE)
+        ? ((our_pawns & rank_bb(start_rank)) << 16) & empty & (empty << 8)
+        : ((our_pawns & rank_bb(start_rank)) >> 16) & empty & (empty >> 8);
+    
+    while (double_push_targets) {
+        int to = pop_lsb(double_push_targets);
+        int from = to - 2 * up;
+        moves.push_back({from, to, '\0'});
+    }
+    
+    // Captures (left and right)
+    // White pawns: left capture = +7, right capture = +9
+    // Black pawns: left capture = -9, right capture = -7
+    Bitboard left_captures = (us == WHITE)
+        ? ((our_pawns & ~FILE_A) << 7) & enemies
+        : ((our_pawns & ~FILE_H) >> 7) & enemies;
+    
+    while (left_captures) {
+        int to = pop_lsb(left_captures);
+        int from = (us == WHITE) ? to - 7 : to + 7;
+        
+        if (rank_of(to) == promo_rank) {
+            moves.push_back({from, to, 'q'});
+            moves.push_back({from, to, 'k'});
+        } else {
+            moves.push_back({from, to, '\0'});
+        }
+    }
+    
+    Bitboard right_captures = (us == WHITE)
+        ? ((our_pawns & ~FILE_H) << 9) & enemies
+        : ((our_pawns & ~FILE_A) >> 9) & enemies;
+    
+    while (right_captures) {
+        int to = pop_lsb(right_captures);
+        int from = (us == WHITE) ? to - 9 : to + 9;
+        
+        if (rank_of(to) == promo_rank) {
+            moves.push_back({from, to, 'q'});
+            moves.push_back({from, to, 'k'});
+        } else {
+            moves.push_back({from, to, '\0'});
+        }
+    }
+    
+    // En passant
+    if (board.enPassantSq >= 0) {
+        Bitboard ep_bb = square_bb(board.enPassantSq);
+        Bitboard ep_attackers = Attacks::pawn(them, board.enPassantSq) & our_pawns;
+        
+        while (ep_attackers) {
+            int from = pop_lsb(ep_attackers);
+            moves.push_back({from, board.enPassantSq, '\0'});
+        }
+    }
+}
 
-        std::vector<int> dests = handler->get_pseudo_legal_moves(board, square);
-        for (int to_sq : dests) {
-            bool is_pawn = (piece_at_square == WP || piece_at_square == BP);
-            int to_rank = rank_of(to_sq);
-            if (is_pawn &&
-                ((piece_at_square == WP && to_rank == 7) ||
-                 (piece_at_square == BP && to_rank == 0))) {
-                Move m1{square, to_sq, 'q'};
-                Move m2{square, to_sq, 'k'};
-                pseudo_legal_moves.push_back(m1);
-                pseudo_legal_moves.push_back(m2);
-            } else {
-                Move m{square, to_sq, '\0'};
-                pseudo_legal_moves.push_back(m);
+// Knight moves - simple attack table lookup
+static void generate_knight_moves_bb(const Board& board, std::vector<Move>& moves) {
+    Color us = board.sideToMove;
+    Bitboard our_knights = board.pieces[PT_KNIGHT] & board.colors[us];
+    Bitboard targets = ~board.colors[us];  // Can move to empty or enemy squares
+    
+    while (our_knights) {
+        int from = pop_lsb(our_knights);
+        Bitboard attacks = Attacks::knight(from) & targets;
+        add_moves(moves, from, attacks);
+    }
+}
+
+// Bishop moves - PEXT attack lookup
+static void generate_bishop_moves_bb(const Board& board, std::vector<Move>& moves) {
+    Color us = board.sideToMove;
+    Bitboard our_bishops = board.pieces[PT_BISHOP] & board.colors[us];
+    Bitboard targets = ~board.colors[us];
+    
+    while (our_bishops) {
+        int from = pop_lsb(our_bishops);
+        Bitboard attacks = Attacks::bishop(from, board.occupied) & targets;
+        add_moves(moves, from, attacks);
+    }
+}
+
+// Rook moves - PEXT attack lookup
+static void generate_rook_moves_bb(const Board& board, std::vector<Move>& moves) {
+    Color us = board.sideToMove;
+    Bitboard our_rooks = board.pieces[PT_ROOK] & board.colors[us];
+    Bitboard targets = ~board.colors[us];
+    
+    while (our_rooks) {
+        int from = pop_lsb(our_rooks);
+        Bitboard attacks = Attacks::rook(from, board.occupied) & targets;
+        add_moves(moves, from, attacks);
+    }
+}
+
+// Queen moves - rook + bishop combined
+static void generate_queen_moves_bb(const Board& board, std::vector<Move>& moves) {
+    Color us = board.sideToMove;
+    Bitboard our_queens = board.pieces[PT_QUEEN] & board.colors[us];
+    Bitboard targets = ~board.colors[us];
+    
+    while (our_queens) {
+        int from = pop_lsb(our_queens);
+        Bitboard attacks = Attacks::queen(from, board.occupied) & targets;
+        add_moves(moves, from, attacks);
+    }
+}
+
+// King moves - attack table lookup + castling
+static void generate_king_moves_bb(const Board& board, std::vector<Move>& moves) {
+    Color us = board.sideToMove;
+    Bitboard our_king = board.pieces[PT_KING] & board.colors[us];
+    
+    if (our_king == 0) return;  // No king
+    
+    int from = lsb(our_king);
+    Bitboard targets = ~board.colors[us];
+    Bitboard attacks = Attacks::king(from) & targets;
+    add_moves(moves, from, attacks);
+    
+    // Castling
+    if (us == WHITE) {
+        if (from == make_sq(4, 0)) {
+            // King-side
+            if ((board.castlingRights & WK_CA) &&
+                board.sq[make_sq(5, 0)] == EMPTY &&
+                board.sq[make_sq(6, 0)] == EMPTY) {
+                moves.push_back({make_sq(4, 0), make_sq(6, 0), '\0'});
+            }
+            // Queen-side
+            if ((board.castlingRights & WQ_CA) &&
+                board.sq[make_sq(1, 0)] == EMPTY &&
+                board.sq[make_sq(2, 0)] == EMPTY &&
+                board.sq[make_sq(3, 0)] == EMPTY) {
+                moves.push_back({make_sq(4, 0), make_sq(2, 0), '\0'});
+            }
+        }
+    } else {
+        if (from == make_sq(4, 7)) {
+            // King-side
+            if ((board.castlingRights & BK_CA) &&
+                board.sq[make_sq(5, 7)] == EMPTY &&
+                board.sq[make_sq(6, 7)] == EMPTY) {
+                moves.push_back({make_sq(4, 7), make_sq(6, 7), '\0'});
+            }
+            // Queen-side
+            if ((board.castlingRights & BQ_CA) &&
+                board.sq[make_sq(1, 7)] == EMPTY &&
+                board.sq[make_sq(2, 7)] == EMPTY &&
+                board.sq[make_sq(3, 7)] == EMPTY) {
+                moves.push_back({make_sq(4, 7), make_sq(2, 7), '\0'});
             }
         }
     }
+}
 
-    return pseudo_legal_moves;
+// NEW: Fast bitboard-based pseudo-legal move generation
+std::vector<Move> generate_pseudo_legal_moves(const Board& board) {
+    std::vector<Move> moves;
+    moves.reserve(64);  // Typical position has ~35 moves
+    
+    generate_pawn_moves_bb(board, moves);
+    generate_knight_moves_bb(board, moves);
+    generate_bishop_moves_bb(board, moves);
+    generate_rook_moves_bb(board, moves);
+    generate_queen_moves_bb(board, moves);
+    generate_king_moves_bb(board, moves);
+    
+    return moves;
 }
 
 bool is_move_legal(const Board& board, const Move& move) {
@@ -51,6 +242,8 @@ bool is_move_legal(const Board& board, const Move& move) {
                         ? file_of(from) + 1
                         : file_of(from) - 1;
         int step = make_sq(step_file, rank_of(from));
+        
+        // Use new is_square_attacked (was _bb)
         if (is_square_attacked(board, from, enemy) ||
             is_square_attacked(board, step, enemy)) {
             return false;
@@ -58,13 +251,12 @@ bool is_move_legal(const Board& board, const Move& move) {
     }
 
     tmp.apply_move(move);
-
     tmp.sideToMove = moving;
     return !is_in_check(tmp);
 }
 
 std::vector<Move> generate_legal_moves(const Board& board) {
-    std::vector<Move> pseudo = generate_pseudo_legal_moves(board);
+    std::vector<Move> pseudo = generate_pseudo_legal_moves(board); 
     std::vector<Move> legal;
     legal.reserve(pseudo.size());
 

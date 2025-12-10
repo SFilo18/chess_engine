@@ -69,11 +69,11 @@ constexpr Bitboard RANK_6 = 0x0000FF0000000000ULL;
 constexpr Bitboard RANK_7 = 0x00FF000000000000ULL;
 constexpr Bitboard RANK_8 = 0xFF00000000000000ULL;
 
-// PEXT/PDEP - the magic sauce for fast sliding attacks
+// PEXT/PDEP - for fast sliding attacks
 
 #if USE_PEXT
 // PEXT extracts bits according to a mask and packs them together
-// Example: pext(0b11010110, 0b11110000) grabs bits 4-7 and gets 0b1101
+// Example: pext(0b11010110, 0b11110000) gets bits 4-7 and packs them into 0b1101
 inline Bitboard pext(Bitboard src, Bitboard mask) {
     return _pext_u64(src, mask);
 }

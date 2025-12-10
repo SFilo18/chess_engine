@@ -16,7 +16,7 @@
 namespace {
 
 constexpr int INF = 1000000000;
-constexpr int MAX_DEPTH = 6; // upper bound on search depth
+constexpr int MAX_DEPTH = 10; // upper bound on search depth
 
 // Time control globals for the current search
 std::chrono::steady_clock::time_point time_limit;
@@ -115,7 +115,7 @@ int main(int argc, char *argv[]) {
 
   // 4) Set up time control: 9 seconds from now
   auto start = std::chrono::steady_clock::now();
-  time_limit = start + std::chrono::seconds(2);
+  time_limit = start + std::chrono::seconds(9);
   time_over = false;
 
   Move best_move_overall = legal_moves[0];
@@ -150,6 +150,14 @@ int main(int argc, char *argv[]) {
     if (!time_over) {
       best_move_overall = best_move_this_depth;
       best_score_overall = best_score_this_depth;
+      
+      auto now = std::chrono::steady_clock::now();
+      auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+      
+      std::cout << "Depth " << depth << ": " 
+                << move_to_uci(best_move_overall) 
+                << " (score " << best_score_overall << ") "
+                << elapsed_ms << "ms" << std::endl;
     }
   }
 

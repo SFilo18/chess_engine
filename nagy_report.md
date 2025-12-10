@@ -8,5 +8,6 @@ Week 2:
 -implemented castling into movegen and gave it proper validation (forgot to commit here)
 
 Week 3:
--started PEXT/PDEP bitboard board representation conversion
+-started PEXT/PDEP bitboard board representation
 -efficient implementation of sliding attacks with attack tables
+-finished hyprid board (bitboard (for sliding attacks) + 64 square array (for piece locations))
