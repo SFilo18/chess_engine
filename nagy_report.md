@@ -8,5 +8,5 @@ Week 2:
 -implemented castling into movegen and gave it proper validation (forgot to commit here)
 
 Week 3:
-- 
+-started PEXT/PDEP bitboard
 -
