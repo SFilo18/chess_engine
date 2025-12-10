@@ -99,7 +99,7 @@ inline int pst_index_black(int sq) {
 
 inline int piece_square_value(Piece p, int sq) {
     bool at_white = (p >= WP && p <= WK);
-    int idx = at_white ? pst_index_white(sq) : pst_index_black(sq);
+    int idx = (at_white) ? pst_index_white(sq) : pst_index_black(sq);
 
     switch (p) {
         case WP: case BP: return PAWN_VALUE   + PST_PAWN[idx];
@@ -112,28 +112,144 @@ inline int piece_square_value(Piece p, int sq) {
     };
 }
 
-
-int evaluate_position(const Board& board) {
-    // 1) Material + PST for both sides
-    int white_score = 0;
-    int black_score = 0;
+int compute_white_eval(const Board& board) {
+    int eval = 0;
 
     for (int square = 0; square < 64; ++square) {
         Piece p = board.sq[square];
-        if (p == EMPTY) continue;
+        if (p == EMPTY) {
+            continue;
+        }
+
         int v = piece_square_value(p, square);
         if (get_piece_color(p) == WHITE) {
-            white_score += v;
-        } else {
-            black_score += v;
+            eval += v;
+        } 
+        else {
+            eval -= v;
         }
     }
-    // Always from POV of side to move
-    int material_advantage;
-    if (board.sideToMove == WHITE)
-        material_advantage = white_score - black_score;
-    else
-        material_advantage = black_score - white_score;
+
+    return eval;
+}
+
+int eval_from_side_to_move(const Board& board, int white_eval) {
+    if (board.sideToMove == WHITE) {
+        return white_eval;
+    } else {
+        return -white_eval;
+    }
+}
+
+int update_white_eval(const Board& board,
+                      int current_white_eval,
+                      const Move& move) {
+    int eval = current_white_eval;
+
+    int from = move.from;
+    int to   = move.to;
+
+    Piece p = board.sq[from];
+    // added safety, but should not happen.
+    if (p == EMPTY) {
+        return current_white_eval;
+    }
+
+    Color color = get_piece_color(p);
+
+    bool isCapture = (board.sq[to] != EMPTY);
+    bool is_castling = false;
+
+    // Detect Castling
+    int file_diff = file_of(to) - file_of(from);
+    if ((p == WK || p == BK) && (file_diff == 2 || file_diff == -2)) {
+        is_castling = true;
+    }
+
+    // 1) Remove contribution of moving piece from its original square
+    int from_value = piece_square_value(p, from);
+    if (color == WHITE) {
+        eval -= from_value;
+    } else {
+        eval += from_value;
+    }
+
+    // 2) Remove contribution of captured piece, if any
+    if (isCapture) {
+        Piece captured = board.sq[to];
+        if (captured != EMPTY) {
+            int cap_value = piece_square_value(captured, to);
+            if (get_piece_color(captured) == WHITE) {
+                eval -= cap_value;
+            } else {
+                eval += cap_value;
+            }
+        }
+    }
+
+    // 3) Add contributions in their new squares
+
+    if (is_castling) {
+        // King final square
+        int king_value = piece_square_value(p, to);
+        if (color == WHITE) {
+            eval += king_value;
+        } else {
+            eval -= king_value;
+        }
+
+        // Rook movement during castling
+        int rook_from;
+        int rook_to;
+
+        if (color == WHITE) {
+            if (to == make_sq(6, 0)) {      // white king-side g1
+                rook_from = make_sq(7, 0);  // h1
+                rook_to   = make_sq(5, 0);  // f1
+            } else {                        // white queen-side c1
+                rook_from = make_sq(0, 0);  // a1
+                rook_to   = make_sq(3, 0);  // d1
+            }
+        } else { // Black
+            if (to == make_sq(6, 7)) {      // black king-side g8
+                rook_from = make_sq(7, 7);  // h8
+                rook_to   = make_sq(5, 7);  // f8
+            } else {                        // black queen-side c8
+                rook_from = make_sq(0, 7);  // a8
+                rook_to   = make_sq(3, 7);  // d8
+            }
+        }
+
+        Piece rook = board.sq[rook_from];
+        int rook_from_value = piece_square_value(rook, rook_from);
+        int rook_to_value   = piece_square_value(rook, rook_to);
+
+        if (get_piece_color(rook) == WHITE) {
+            eval -= rook_from_value;
+            eval += rook_to_value;
+        } else {
+            eval += rook_from_value;
+            eval -= rook_to_value;
+        }
+    } else {
+        //Normal moves
+        Piece final_piece = p;
+
+        int to_value = piece_square_value(final_piece, to);
+        if (color == WHITE) {
+            eval += to_value;
+        } else {
+            eval -= to_value;
+        }
+    }
+
+    return eval;
+}
+
+
+int evaluate_position(const Board& board) {
+    int white_eval = compute_white_eval(board);
+    int score = eval_from_side_to_move(board, white_eval);
 
     // 2) Detect if the side to move is already checkmated or stalemated
     std::vector<Move> legal_moves = generate_legal_moves(board);
@@ -164,17 +280,15 @@ int evaluate_position(const Board& board) {
     int halfmoves_bonus = 0;
     if (board.halfmoveClock <= 40) {
         halfmoves_bonus = 10;
-    }
-    else {
-        for (int i =40; i < board.halfmoveClock; i++) {
+    } else {
+        for (int i = 40; i < board.halfmoveClock; i++) {
             halfmoves_bonus -= 5;
         }
     }
 
-    return material_advantage + checkmate_bonus + halfmoves_bonus;
+    return score + halfmoves_bonus + checkmate_bonus;
 }
 
-
-// should reward reducing number of legal moves for opponent king, to implement : Negamax takes care of this 
-// to implement rewarding not making draws from 50 move rule: done
+// to implement rewarding not making draws from 50 move rule in a better fashion
+// handle promotion and enpassant
 // negamax is taking way too long
