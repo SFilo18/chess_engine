@@ -83,21 +83,21 @@ static const int PST_KING[64] = {
 
 // Map our 0..63 board index (a1=0, ..., h8=63) to a PST index
 // White PST uses a8..h8 as first row, so we flip the rank.
-inline int pst_index_white(int sq) {
+int pst_index_white(int sq) {
     int f = file_of(sq); // 0..7
     int r = rank_of(sq); // 0..7
     return (7 - r) * 8 + f;
 }
 
 // For Black we rotate the square 180 degrees and then use the same PST.
-inline int pst_index_black(int sq) {
+int pst_index_black(int sq) {
     int sq_rot = 63 - sq;       // 180-degree rotation instead of black-white tracking
     int f = file_of(sq_rot);
     int r = rank_of(sq_rot);
     return (7 - r) * 8 + f;
 }
 
-inline int piece_square_value(Piece p, int sq) {
+int piece_square_value(Piece p, int sq) {
     bool at_white = (p >= WP && p <= WK);
     int idx = (at_white) ? pst_index_white(sq) : pst_index_black(sq);
 
