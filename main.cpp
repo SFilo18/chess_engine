@@ -10,6 +10,7 @@
 #include "eval.h"
 #include "move.h"
 #include "movegen.h"
+#include "attacks.h"
 
 
 namespace {
@@ -67,6 +68,9 @@ int negamax(Board board, int depth, int alpha, int beta) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+  // Generate attack tables once at startup
+  Attacks::init();
+  
   std::string history_filename;
   std::string output_filename;
 

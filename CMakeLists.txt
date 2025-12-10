@@ -16,6 +16,7 @@ set(STONKFISH_SOURCES
     movegen.cpp
     eval.cpp
     pieces.cpp
+    attacks.cpp
 )
 
 # Main engine
