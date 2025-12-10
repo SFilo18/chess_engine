@@ -4,6 +4,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 
 #include "board.h"
@@ -11,7 +12,7 @@
 #include "move.h"
 #include "movegen.h"
 #include "attacks.h"
-
+#include "pieces.h"
 
 namespace {
 
@@ -22,12 +23,35 @@ constexpr int MAX_DEPTH = 10; // upper bound on search depth
 std::chrono::steady_clock::time_point time_limit;
 bool time_over = false;
 
+// Killer Moves: Store 2 moves per depth that caused a beta cutoff.
+Move killers[MAX_DEPTH + 1][2];
+
+// Basic move ordering scoring
+int score_move(const Board& board, const Move& m, int depth) {
+    if (m.promo != '\0') return 20000; // Promotions significantly better than most captures
+    
+    Piece captured = board.sq[m.to];
+    if (captured != EMPTY) {
+        // MVVLVA: Most Valuable Victim - Least Valuable Attacker
+        // 10 * victim - attacker
+        static const int values[] = { 100, 300, 300, 500, 900, 0 }; // P, N, B, R, Q, K
+        int victim_val = values[piece_type_of(captured)];
+        int attacker_val = values[piece_type_of(board.sq[m.from])];
+        return 10000 + (10 * victim_val) - attacker_val;
+    }
+    
+    // check if quiet move is a killer move
+    if (m.from == killers[depth][0].from && m.to == killers[depth][0].to) return 9000;
+    if (m.from == killers[depth][1].from && m.to == killers[depth][1].to) return 8000;
+    
+    return 0; // Quiet moves last
+}
+
 // Negamax with alpha-beta pruning and time cutoff.
 // Returns score from the perspective of board.sideToMove.
 int negamax(Board board, int depth, int alpha, int beta) {
   if (std::chrono::steady_clock::now() >= time_limit) {
     time_over = true;
-
     return evaluate_position(board);
   }
 
@@ -37,29 +61,46 @@ int negamax(Board board, int depth, int alpha, int beta) {
 
   std::vector<Move> moves = generate_legal_moves(board);
   if (moves.empty()) {
-
-    return evaluate_position(board);
+    if (is_in_check(board)) return -1000000 + (100 - depth); // Mated
+    return 0; // Stalemate
   }
+
+  // MOVE ORDERING: Sort moves by score
+  std::vector<std::pair<int, Move>> scored_moves;
+  scored_moves.reserve(moves.size());
+  for (const Move& m : moves) {
+      scored_moves.push_back({score_move(board, m, depth), m});
+  }
+  
+  std::sort(scored_moves.begin(), scored_moves.end(), 
+            [](const auto& a, const auto& b) { return a.first > b.first; });
 
   int best = -INF;
 
-  for (const Move &m : moves) {
-    if (time_over)
-      break; // stop exploring if time already up
+  for (const auto& pair : scored_moves) {
+    const Move& m = pair.second;
+    
+    if (time_over) break;
 
     Board child = board;
     child.apply_move(m);
 
     int score = -negamax(child, depth - 1, -beta, -alpha);
-    if (time_over)
-      break;
+    if (time_over) break;
 
     if (score > best)
       best = score;
     if (score > alpha)
       alpha = score;
-    if (alpha >= beta)
-      break;
+      
+    if (alpha >= beta) {
+        // BETA CUTOFF: Store killer move if quiet
+        if (board.sq[m.to] == EMPTY && m.promo == '\0') {
+            killers[depth][1] = killers[depth][0];
+            killers[depth][0] = m;
+        }
+        break;
+    }
   }
 
   return best;
@@ -117,6 +158,11 @@ int main(int argc, char *argv[]) {
   auto start = std::chrono::steady_clock::now();
   time_limit = start + std::chrono::seconds(9);
   time_over = false;
+  
+  // Clear killers
+  for (int i=0; i<=MAX_DEPTH; ++i) {
+      killers[i][0] = killers[i][1] = {0,0,'\0'};
+  }
 
   Move best_move_overall = legal_moves[0];
   int best_score_overall = -INF;

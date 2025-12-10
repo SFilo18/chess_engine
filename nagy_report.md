@@ -11,3 +11,4 @@ Week 3:
 -started PEXT/PDEP bitboard board representation
 -efficient implementation of sliding attacks with attack tables
 -finished hyprid board (bitboard (for sliding attacks) + 64 square array (for piece locations))
+-added move ordering to improve search performance
