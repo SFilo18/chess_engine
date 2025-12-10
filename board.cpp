@@ -8,11 +8,43 @@ void Board::clear() {
     for (int i = 0; i < 64; ++i) {
         sq[i] = EMPTY;
     };
+    
+    // Clear all bitboards
+    for (int i = 0; i < 6; ++i) pieces[i] = 0;
+    colors[0] = colors[1] = 0;
+    occupied = 0;
+    
     sideToMove = WHITE;
     castlingRights = 0;
     enPassantSq = -1;
     halfmoveClock = 0;
     fullmoveNumber = 1;
+}
+
+// Rebuild bitboards from the mailbox representation
+// Call this after loading FEN or manually setting up pieces
+void Board::sync_bitboards() {
+    // Clear bitboards
+    for (int i = 0; i < 6; ++i) pieces[i] = 0;
+    colors[0] = colors[1] = 0;
+    occupied = 0;
+    
+    // Scan through mailbox and set bits
+    for (int square = 0; square < 64; ++square) {
+        Piece p = sq[square];
+        if (p == EMPTY) continue;
+        
+        Bitboard sq_bb = square_bb(square);
+        Color c = get_piece_color(p);
+        PieceType pt = piece_type_of(p);
+        
+        // Set type bitboard
+        pieces[pt] |= sq_bb;
+        // Set color bitboard  
+        colors[c] |= sq_bb;
+        // Set occupied
+        occupied |= sq_bb;
+    }
 }
 
 // Place pieces for the standard chess starting position.
@@ -50,6 +82,9 @@ void Board::initialize_starting_position() {
     enPassantSq = -1;
     halfmoveClock = 0;
     fullmoveNumber = 1;
+    
+    // Sync bitboards from mailbox
+    sync_bitboards();
 }
 
 int char_to_digit(char c) {
@@ -166,12 +201,16 @@ bool Board::load_fen(const std::string& fen) {
         return false;
     }
 
+    // Sync bitboards from mailbox
+    sync_bitboards();
+    
     return true;
 }
 
 void Board::apply_move(const Move& move) {
     Piece p = sq[move.from];
     Color color = get_piece_color(p);
+    PieceType pt = piece_type_of(p);
 
     bool isPawn = (p == WP || p == BP);
     bool isCapture = (sq[move.to] != EMPTY);
@@ -238,11 +277,24 @@ void Board::apply_move(const Move& move) {
         ++fullmoveNumber;
     }
 
-    // Execute the move
+    // === BITBOARD UPDATES START HERE ===
+    // We update bitboards incrementally as we modify the mailbox
+    
+    Bitboard from_bb = square_bb(move.from);
+    Bitboard to_bb = square_bb(move.to);
+
+    // Execute the move and update bitboards
     if (is_castling) {
-        // Move king
+        // CASTLING: Move king and rook, update 4 squares total
+        
+        // Move king in mailbox
         sq[move.to] = p;
         sq[move.from] = EMPTY;
+        
+        // Update king bitboards
+        pieces[pt] ^= from_bb | to_bb;  // Toggle king from->to
+        colors[color] ^= from_bb | to_bb;
+        occupied ^= from_bb | to_bb;
 
         // Move rook
         int rook_from, rook_to;
@@ -263,16 +315,51 @@ void Board::apply_move(const Move& move) {
                 rook_to   = make_sq(3, 7);  // d8
             }
         }
+        
+        // Move rook in mailbox
         sq[rook_to] = sq[rook_from];
         sq[rook_from] = EMPTY;
+        
+        // Update rook bitboards
+        Bitboard rook_from_bb = square_bb(rook_from);
+        Bitboard rook_to_bb = square_bb(rook_to);
+        pieces[PT_ROOK] ^= rook_from_bb | rook_to_bb;  // Toggle rook from->to
+        colors[color] ^= rook_from_bb | rook_to_bb;
+        occupied ^= rook_from_bb | rook_to_bb;
+        
     } else {
-        // Normal move or en-passant
+        // NORMAL MOVE or EN PASSANT
+        
+        // Handle capture first (before moving piece)
+        if (isCapture && !is_en_passant) {
+            // Normal capture: remove captured piece from bitboards
+            Piece captured = sq[move.to];
+            Color cap_color = get_piece_color(captured);
+            PieceType cap_type = piece_type_of(captured);
+            
+            pieces[cap_type] ^= to_bb;  // Remove captured piece
+            colors[cap_color] ^= to_bb;
+            occupied ^= to_bb;
+        }
+        
+        // Move piece in mailbox
         sq[move.to] = p;
         sq[move.from] = EMPTY;
+        
+        // Update moving piece bitboards
+        pieces[pt] ^= from_bb | to_bb;  // Toggle piece from->to
+        colors[color] ^= from_bb | to_bb;
+        occupied ^= from_bb | to_bb;
 
+        // En passant: remove captured pawn on different square
         if (is_en_passant) {
             int cap_sq = (color == WHITE) ? move.to - 8 : move.to + 8;
             sq[cap_sq] = EMPTY;
+            
+            Bitboard cap_bb = square_bb(cap_sq);
+            pieces[PT_PAWN] ^= cap_bb;  // Remove enemy pawn
+            colors[!color] ^= cap_bb;
+            occupied ^= cap_bb;
         }
 
         // Double pawn push sets en-passant square
@@ -282,31 +369,40 @@ void Board::apply_move(const Move& move) {
         }
     }
 
-    // Handle promotions
+    // Handle promotions (must be after move is made)
     if (isPawn) {
         int r = rank_of(move.to);
         if ((color == WHITE && r == 7) || (color == BLACK && r == 0)) {
             char promo = move.promo;
             if (promo == '\0') promo = 'q'; // default to queen
             Piece promoted;
+            PieceType promo_type;
+            
             if (color == WHITE) {
                 switch (promo) {
-                    case 'q': case 'Q': promoted = WQ; break;
-                    case 'r': case 'R': promoted = WR; break;
-                    case 'b': case 'B': promoted = WB; break;
-                    case 'n': case 'N': case 'k': case 'K': promoted = WN; break;
-                    default: promoted = WQ; break;
+                    case 'q': case 'Q': promoted = WQ; promo_type = PT_QUEEN; break;
+                    case 'r': case 'R': promoted = WR; promo_type = PT_ROOK; break;
+                    case 'b': case 'B': promoted = WB; promo_type = PT_BISHOP; break;
+                    case 'n': case 'N': case 'k': case 'K': promoted = WN; promo_type = PT_KNIGHT; break;
+                    default: promoted = WQ; promo_type = PT_QUEEN; break;
                 }
             } else {
                 switch (promo) {
-                    case 'q': case 'Q': promoted = BQ; break;
-                    case 'r': case 'R': promoted = BR; break;
-                    case 'b': case 'B': promoted = BB; break;
-                    case 'n': case 'N': case 'k': case 'K': promoted = BN; break;
-                    default: promoted = BQ; break;
+                    case 'q': case 'Q': promoted = BQ; promo_type = PT_QUEEN; break;
+                    case 'r': case 'R': promoted = BR; promo_type = PT_ROOK; break;
+                    case 'b': case 'B': promoted = BB; promo_type = PT_BISHOP; break;
+                    case 'n': case 'N': case 'k': case 'K': promoted = BN; promo_type = PT_KNIGHT; break;
+                    default: promoted = BQ; promo_type = PT_QUEEN; break;
                 }
             }
+            
+            // Update mailbox
             sq[move.to] = promoted;
+            
+            // Update bitboards: remove pawn, add promoted piece
+            pieces[PT_PAWN] ^= to_bb;      // Remove pawn
+            pieces[promo_type] ^= to_bb;   // Add promoted piece
+            // Note: colors and occupied already correct
         }
     }
 

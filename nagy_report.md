@@ -9,4 +9,4 @@ Week 2:
 
 Week 3:
 -started PEXT/PDEP bitboard board representation conversion
--efficient implementation of sliding attacks
+-efficient implementation of sliding attacks with attack tables

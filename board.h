@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include "bitboard.h"
 
 // Forward declaration for Move struct
 struct Move;
@@ -37,7 +38,15 @@ inline bool on_board(int sq) { return sq >= 0 && sq < 64; }
 
 // Board representation
 struct Board {
-    std::array<Piece, 64> sq{};   // pieces on squares
+    // O(1) lookup by square
+    std::array<Piece, 64> sq{};
+    
+    // Bitboards: O(1) lookup by piece type
+    // Using hybrid approach - both representations stay in sync
+    Bitboard pieces[6]{};   // Index by PieceType: PAWN=0, KNIGHT=1, etc.
+    Bitboard colors[2]{};   // WHITE=0, BLACK=1
+    Bitboard occupied{};    // All pieces combined
+    
     Color sideToMove = WHITE;     // side to move
     std::uint8_t castlingRights = 0; // castling rights bitmask
     int enPassantSq = -1;         // en passant target square, or -1 if none
@@ -60,10 +69,29 @@ struct Board {
 
     // Apply a (pseudo-legal) move and update board state
     void apply_move(const Move& move);
+    
+    // Sync bitboards from mailbox (useful after FEN load or manual setup)
+    void sync_bitboards();
 
     // Helper: opposite color
     static Color opposite_color(Color c);
 };
+
+// PieceType enum for indexing into bitboard arrays
+enum PieceType : int {
+    PT_PAWN = 0, PT_KNIGHT = 1, PT_BISHOP = 2,
+    PT_ROOK = 3, PT_QUEEN = 4, PT_KING = 5,
+    PT_NONE = 6
+};
+
+// Extract piece type from Piece enum (ignores color)
+inline PieceType piece_type_of(Piece p) {
+    if (p == EMPTY) return PT_NONE;
+    // Our Piece enum: WP=1..WK=6 (white), BP=7..BK=12 (black)
+    // Map to 0-5: pawn, knight, bishop, rook, queen, king
+    int type = ((p - 1) % 6);
+    return static_cast<PieceType>(type);
+}
 
 // Get color of a non-empty piece
 Color get_piece_color(Piece p);
