@@ -97,39 +97,52 @@ int pst_index_black(int sq) {
     return (7 - r) * 8 + f;
 }
 
-int piece_square_value(Piece p, int sq) {
-    bool at_white = (p >= WP && p <= WK);
-    int idx = (at_white) ? pst_index_white(sq) : pst_index_black(sq);
+// Combined PST indexed by [Piece][Square] - no switch, no function call
+// Each entry = material value + positional bonus
+// For Black pieces, square is flipped automatically during table initialization
+static int PST[13][64];
 
-    switch (p) {
-        case WP: case BP: return PAWN_VALUE   + PST_PAWN[idx];
-        case WN: case BN: return KNIGHT_VALUE + PST_KNIGHT[idx];
-        case WB: case BB: return BISHOP_VALUE + PST_BISHOP[idx];
-        case WR: case BR: return ROOK_VALUE   + PST_ROOK[idx];
-        case WQ: case BQ: return QUEEN_VALUE  + PST_QUEEN[idx];
-        case WK: case BK: return KING_VALUE   + PST_KING[idx];
-        default: return 0;
-    };
+// Sign table: +1 for white pieces, -1 for black pieces
+static int PIECE_SIGN[13] = {
+    0,              // EMPTY
+    1, 1, 1, 1, 1, 1,   // White
+    -1, -1, -1, -1, -1, -1  // Black
+};
+
+// Initialize the combined PST (call once at startup)
+void init_pst() {
+    // Material values
+    const int MAT[6] = { PAWN_VALUE, KNIGHT_VALUE, BISHOP_VALUE, ROOK_VALUE, QUEEN_VALUE, KING_VALUE };
+    const int* PST_RAW[6] = { PST_PAWN, PST_KNIGHT, PST_BISHOP, PST_ROOK, PST_QUEEN, PST_KING };
+    
+    // EMPTY piece = 0 everywhere
+    for (int sq = 0; sq < 64; ++sq) PST[0][sq] = 0;
+    
+    // White pieces (WP=1 to WK=6)
+    for (int pt = 0; pt < 6; ++pt) {
+        Piece p = static_cast<Piece>(pt + 1);
+        for (int sq = 0; sq < 64; ++sq) {
+            int idx = pst_index_white(sq);
+            PST[p][sq] = MAT[pt] + PST_RAW[pt][idx];
+        }
+    }
+    
+    // Black pieces (BP=7 to BK=12)
+    for (int pt = 0; pt < 6; ++pt) {
+        Piece p = static_cast<Piece>(pt + 7);
+        for (int sq = 0; sq < 64; ++sq) {
+            int idx = pst_index_black(sq);
+            PST[p][sq] = MAT[pt] + PST_RAW[pt][idx];
+        }
+    }
 }
 
 int compute_white_eval(const Board& board) {
     int eval = 0;
-
-    for (int square = 0; square < 64; ++square) {
-        Piece p = board.sq[square];
-        if (p == EMPTY) {
-            continue;
-        }
-
-        int v = piece_square_value(p, square);
-        if (get_piece_color(p) == WHITE) {
-            eval += v;
-        } 
-        else {
-            eval -= v;
-        }
+    for (int sq = 0; sq < 64; ++sq) {
+        Piece p = board.sq[sq];
+        eval += PIECE_SIGN[p] * PST[p][sq];
     }
-
     return eval;
 }
 
@@ -141,154 +154,85 @@ int eval_from_side_to_move(const Board& board, int white_eval) {
     }
 }
 
-int update_white_eval(const Board& board,
+int update_white_static_eval(const Board& board,
                       int current_white_eval,
                       const Move& move) {
     int eval = current_white_eval;
-
     int from = move.from;
     int to   = move.to;
 
     Piece p = board.sq[from];
-    // added safety, but should not happen.
-    if (p == EMPTY) {
-        return current_white_eval;
-    }
+    if (p == EMPTY) return current_white_eval; // Should not happen
 
-    Color color = get_piece_color(p);
+    // 1. Pick up the piece.
+    // Subtract its value from the old square.
+    eval -= PIECE_SIGN[p] * PST[p][from];
 
-    bool isCapture = (board.sq[to] != EMPTY);
-    bool is_castling = false;
-
-    // Detect Castling
-    int file_diff = file_of(to) - file_of(from);
-    if ((p == WK || p == BK) && (file_diff == 2 || file_diff == -2)) {
-        is_castling = true;
-    }
-
-    // 1) Remove contribution of moving piece from its original square
-    int from_value = piece_square_value(p, from);
-    if (color == WHITE) {
-        eval -= from_value;
-    } else {
-        eval += from_value;
-    }
-
-    // 2) Remove contribution of captured piece, if any
-    if (isCapture) {
+    // 2. Handle Captures.
+    if (board.sq[to] != EMPTY) {
+        // Normal capture: Remove the captured piece's value.
         Piece captured = board.sq[to];
-        if (captured != EMPTY) {
-            int cap_value = piece_square_value(captured, to);
-            if (get_piece_color(captured) == WHITE) {
-                eval -= cap_value;
-            } else {
-                eval += cap_value;
-            }
+        eval -= PIECE_SIGN[captured] * PST[captured][to];
+    } else if (p == WP && to == board.enPassantSq) {
+        // En Passant (White): The captured pawn is behind the landing square.
+        int cap_sq = to - 8;
+        if (board.sq[cap_sq] == BP) {
+             eval -= PIECE_SIGN[BP] * PST[BP][cap_sq];
+        }
+    } else if (p == BP && to == board.enPassantSq) {
+        // Black En Passant: Captures WP at (to_file, rank 3) i.e. to + 8
+        int cap_sq = to + 8;
+        if (board.sq[cap_sq] == WP) {
+             eval -= PIECE_SIGN[WP] * PST[WP][cap_sq];
         }
     }
 
-    // 3) Add contributions in their new squares
+    // 3. Place the piece.
+    // Add the piece's value to the new square (handling promotion if needed).
+    Piece final_p = p;
+    if (move.promo != '\0') {
+        Color c = get_piece_color(p);
+        switch (std::tolower(move.promo)) {
+            case 'q': final_p = (c == WHITE) ? WQ : BQ; break;
+            case 'r': final_p = (c == WHITE) ? WR : BR; break;
+            case 'b': final_p = (c == WHITE) ? WB : BB; break;
+            case 'n': final_p = (c == WHITE) ? WN : BN; break;
+        }
+    }
+    eval += PIECE_SIGN[final_p] * PST[final_p][to];
 
-    if (is_castling) {
-        // King final square
-        int king_value = piece_square_value(p, to);
-        if (color == WHITE) {
-            eval += king_value;
+    // 4. Handle Castling.
+    // The King moved in steps 1 & 3. We just need to move the Rook.
+    if ((p == WK || p == BK) && std::abs(file_of(to) - file_of(from)) == 2) {
+        int rook_from, rook_to;
+        if (p == WK) {
+            if (to == make_sq(6, 0)) {      // g1 (Kingside)
+                rook_from = make_sq(7, 0); rook_to = make_sq(5, 0);
+            } else {                        // c1 (Queenside)
+                rook_from = make_sq(0, 0); rook_to = make_sq(3, 0);
+            }
         } else {
-            eval -= king_value;
-        }
-
-        // Rook movement during castling
-        int rook_from;
-        int rook_to;
-
-        if (color == WHITE) {
-            if (to == make_sq(6, 0)) {      // white king-side g1
-                rook_from = make_sq(7, 0);  // h1
-                rook_to   = make_sq(5, 0);  // f1
-            } else {                        // white queen-side c1
-                rook_from = make_sq(0, 0);  // a1
-                rook_to   = make_sq(3, 0);  // d1
-            }
-        } else { // Black
-            if (to == make_sq(6, 7)) {      // black king-side g8
-                rook_from = make_sq(7, 7);  // h8
-                rook_to   = make_sq(5, 7);  // f8
-            } else {                        // black queen-side c8
-                rook_from = make_sq(0, 7);  // a8
-                rook_to   = make_sq(3, 7);  // d8
+            if (to == make_sq(6, 7)) {      // g8 (Kingside)
+                rook_from = make_sq(7, 7); rook_to = make_sq(5, 7);
+            } else {                        // c8 (Queenside)
+                rook_from = make_sq(0, 7); rook_to = make_sq(3, 7);
             }
         }
-
+        
         Piece rook = board.sq[rook_from];
-        int rook_from_value = piece_square_value(rook, rook_from);
-        int rook_to_value   = piece_square_value(rook, rook_to);
-
-        if (get_piece_color(rook) == WHITE) {
-            eval -= rook_from_value;
-            eval += rook_to_value;
-        } else {
-            eval += rook_from_value;
-            eval -= rook_to_value;
-        }
-    } else {
-        //Normal moves
-        Piece final_piece = p;
-
-        int to_value = piece_square_value(final_piece, to);
-        if (color == WHITE) {
-            eval += to_value;
-        } else {
-            eval -= to_value;
-        }
+        // Move rook
+        eval -= PIECE_SIGN[rook] * PST[rook][rook_from];
+        eval += PIECE_SIGN[rook] * PST[rook][rook_to];
     }
 
     return eval;
 }
 
-
+// Returns the pre-calculated board evaluation instantly (O(1)).
 int evaluate_position(const Board& board) {
-    int white_eval = compute_white_eval(board);
-    int score = eval_from_side_to_move(board, white_eval);
-
-    // 2) Detect if the side to move is already checkmated or stalemated
-    std::vector<Move> legal_moves = generate_legal_moves(board);
-    if (legal_moves.empty()) {
-        if (is_in_check(board)) {
-            // Side to move is mated
-            return -1000000;
-        } else {
-            // Stalemate
-            return -100;
-        }
-    }
-
-    // 3) Small "mate in one" bonus: if side to move can immediately checkmate
-    int checkmate_bonus = 0;
-    for (const Move& candidate_move : legal_moves) {
-        Board position_after_move = board;
-        position_after_move.apply_move(candidate_move);
-
-        std::vector<Move> opponent_moves = generate_legal_moves(position_after_move);
-        if (opponent_moves.empty() && is_in_check(position_after_move)) {
-            checkmate_bonus = 500;
-            break;
-        }
-    }
-
-    // 4) Manually added negative points to avoid stalemates via the 50 move rule
-    int halfmoves_bonus = 0;
-    if (board.halfmoveClock <= 40) {
-        halfmoves_bonus = 10;
-    } else {
-        for (int i = 40; i < board.halfmoveClock; i++) {
-            halfmoves_bonus -= 5;
-        }
-    }
-
-    return score + halfmoves_bonus + checkmate_bonus;
+    return eval_from_side_to_move(board, board.eval);
 }
 
-// to implement rewarding not making draws from 50 move rule in a better fashion
-// handle promotion and enpassant
+
+
 // negamax is taking way too long

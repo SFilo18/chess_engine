@@ -1,4 +1,5 @@
 #include "board.h"
+#include "eval.h"
 #include "move.h"
 #include <sstream>
 #include <cctype>
@@ -85,6 +86,9 @@ void Board::initialize_starting_position() {
     
     // Sync bitboards from mailbox
     sync_bitboards();
+    
+    // Calculate initial static evaluation
+    eval = compute_white_eval(*this);
 }
 
 int char_to_digit(char c) {
@@ -204,6 +208,9 @@ bool Board::load_fen(const std::string& fen) {
     // Sync bitboards from mailbox
     sync_bitboards();
     
+    // Calculate initial static evaluation
+    eval = compute_white_eval(*this);
+    
     return true;
 }
 
@@ -217,7 +224,7 @@ void Board::apply_move(const Move& move) {
     bool is_castling = false;
     bool is_en_passant = false;
 
-    // Handle castling detection: king moves two files horizontally
+    // Castling - King moves 2 squares.
     if ((p == WK || p == BK) && std::abs(file_of(move.to) - file_of(move.from)) == 2) {
         is_castling = true;
     }
@@ -231,15 +238,14 @@ void Board::apply_move(const Move& move) {
     // Reset en-passant by default
     enPassantSq = -1;
 
-    // Update castling rights due to king/rook move or capture
-    // King moves: lose both rights
+    // Moving the King loses all castling rights.
     if (p == WK) {
         castlingRights &= ~(WK_CA | WQ_CA);
     } else if (p == BK) {
         castlingRights &= ~(BK_CA | BQ_CA);
     }
 
-    // Rook moves from original squares
+    // Moving a Rook loses castling rights for that side.
     auto update_rook_rights_from = [this](int sq_from, Piece piece) {
         if (piece == WR) {
             if (sq_from == make_sq(0, 0)) castlingRights &= ~WQ_CA;
@@ -251,7 +257,7 @@ void Board::apply_move(const Move& move) {
     };
     update_rook_rights_from(move.from, p);
 
-    // Rook captured on original squares
+    // Capturing a Rook removes castling rights for the opponent on that side.
     auto update_rook_rights_capture = [this](int sq_to, Piece captured) {
         if (captured == WR) {
             if (sq_to == make_sq(0, 0)) castlingRights &= ~WQ_CA;
@@ -276,10 +282,14 @@ void Board::apply_move(const Move& move) {
     if (sideToMove == BLACK) {
         ++fullmoveNumber;
     }
-
-    // === BITBOARD UPDATES START HERE ===
-    // We update bitboards incrementally as we modify the mailbox
     
+    // 1. Update the Evaluation (Incremental)
+    // We do this BEFORE modifying the board, because we need to know what pieces are currently there
+    eval = update_white_static_eval(*this, eval, move);
+
+    // 2. Update Bitboards (Incremental)
+    // We toggle bits to move pieces. XORing a bit toggles it on/off
+
     Bitboard from_bb = square_bb(move.from);
     Bitboard to_bb = square_bb(move.to);
 
@@ -413,11 +423,3 @@ void Board::apply_move(const Move& move) {
 Color Board::opposite_color(Color c) {
     return (c == WHITE) ? BLACK : WHITE;
 }
-
-Color get_piece_color(Piece p) {
-    if (p == EMPTY) return WHITE; 
-    return (p >= BP) ? BLACK : WHITE;
-}
-
-
-// promotions not yet used by our engine?

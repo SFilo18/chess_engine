@@ -23,32 +23,37 @@ constexpr int MAX_DEPTH = 10; // upper bound on search depth
 std::chrono::steady_clock::time_point time_limit;
 bool time_over = false;
 
-// Killer Moves: Store 2 moves per depth that caused a beta cutoff.
+// Killer Moves: Store 2 moves per depth that caused a beta cutoff
 Move killers[MAX_DEPTH + 1][2];
+
+// Piece values indexed directly by Piece enum (no extraction needed)
+constexpr int PIECE_VALUE[13] = {
+    0,                              // EMPTY
+    100, 300, 300, 500, 900, 10000, // WP, WN, WB, WR, WQ, WK
+    100, 300, 300, 500, 900, 10000  // BP, BN, BB, BR, BQ, BK
+};
 
 // Basic move ordering scoring
 int score_move(const Board& board, const Move& m, int depth) {
-    if (m.promo != '\0') return 20000; // Promotions significantly better than most captures
+    if (m.promo != '\0') return 20000;
     
     Piece captured = board.sq[m.to];
     if (captured != EMPTY) {
-        // MVVLVA: Most Valuable Victim - Least Valuable Attacker
-        // 10 * victim - attacker
-        static const int values[] = { 100, 300, 300, 500, 900, 0 }; // P, N, B, R, Q, K
-        int victim_val = values[piece_type_of(captured)];
-        int attacker_val = values[piece_type_of(board.sq[m.from])];
+        // MVVLVA: 10 * victim - attacker (direct indexing, no extraction)
+        int victim_val = PIECE_VALUE[captured];
+        int attacker_val = PIECE_VALUE[board.sq[m.from]];
         return 10000 + (10 * victim_val) - attacker_val;
     }
     
-    // check if quiet move is a killer move
+    // Killer move check
     if (m.from == killers[depth][0].from && m.to == killers[depth][0].to) return 9000;
     if (m.from == killers[depth][1].from && m.to == killers[depth][1].to) return 8000;
     
-    return 0; // Quiet moves last
+    return 0;
 }
 
-// Negamax with alpha-beta pruning and time cutoff.
-// Returns score from the perspective of board.sideToMove.
+// Negamax with alpha-beta pruning and time cutoff
+// Returns score from the perspective of board.sideToMove
 int negamax(Board board, int depth, int alpha, int beta) {
   if (std::chrono::steady_clock::now() >= time_limit) {
     time_over = true;
@@ -109,8 +114,9 @@ int negamax(Board board, int depth, int alpha, int beta) {
 } // namespace
 
 int main(int argc, char *argv[]) {
-  // Generate attack tables once at startup
+  // Initialize lookup tables once at startup
   Attacks::init();
+  init_pst();
   
   std::string history_filename;
   std::string output_filename;
@@ -154,9 +160,9 @@ int main(int argc, char *argv[]) {
     return 0;
   }
 
-  // 4) Set up time control: 9 seconds from now
+  // 4) Set up time control: 9.9 seconds from now
   auto start = std::chrono::steady_clock::now();
-  time_limit = start + std::chrono::seconds(9);
+  time_limit = start + std::chrono::milliseconds(9900);
   time_over = false;
   
   // Clear killers
