@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Enable BMI2 instructions for PEXT/PDEP (requires Intel Haswell+ or AMD Zen3+)
 # This enables fast bit extraction for sliding piece attack lookups
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mbmi2")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 
 # Common sources for both binaries
 set(STONKFISH_SOURCES

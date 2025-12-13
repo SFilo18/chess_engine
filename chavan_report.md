@@ -1,6 +1,6 @@
 Week 1:
 
-- Read and undetrstood how standard chess engines are implemented.
+- Read and understood how standard chess engines are implemented.
 
 Week 2:
 

@@ -203,13 +203,13 @@ int main(int argc, char *argv[]) {
       best_move_overall = best_move_this_depth;
       best_score_overall = best_score_this_depth;
       
-      auto now = std::chrono::steady_clock::now();
-      auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+      //auto now = std::chrono::steady_clock::now();
+      //auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
       
-      std::cout << "Depth " << depth << ": " 
-                << move_to_uci(best_move_overall) 
-                << " (score " << best_score_overall << ") "
-                << elapsed_ms << "ms" << std::endl;
+      //std::cout << "Depth " << depth << ": " 
+                //<< move_to_uci(best_move_overall) 
+                //<< " (score " << best_score_overall << ") "
+                //<< elapsed_ms << "ms" << std::endl;
     }
   }
 
