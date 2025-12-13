@@ -107,17 +107,19 @@ std::vector<Move> generate_captures(const Board& board) {
     captures.reserve(all_moves.size() / 3); // Rough estimate
     
     for (const Move& m : all_moves) {
-        // Capture if target square has enemy piece
-        if (board.sq[m.to] != EMPTY) {
+        Piece moving = board.sq[m.from];
+        Piece target = board.sq[m.to];
+        
+        // Regular capture
+        if (target != EMPTY) {
+            captures.push_back(m);
+        }
+        // Promotion (tactical even if not capture)
+        else if (m.promo != '\0') {
             captures.push_back(m);
         }
         // En passant capture
-        else if ((board.sq[m.from] == WP || board.sq[m.from] == BP) && 
-                 m.to == board.enPassantSq && board.enPassantSq != -1) {
-            captures.push_back(m);
-        }
-        // Promotions are tactical too
-        else if (m.promo != '\0') {
+        else if ((moving == WP || moving == BP) && m.to == board.enPassantSq) {
             captures.push_back(m);
         }
     }
@@ -174,17 +176,6 @@ int quiescence(Board board, int alpha, int beta) {
         const Move& m = pair.second;
         
         if (time_over) break;
-        
-        // Delta pruning: Skip captures that can't possibly improve alpha
-        // If we're down a queen and capture a pawn, it won't help
-        Piece captured = board.sq[m.to];
-        if (captured != EMPTY && m.promo == '\0') {
-            int material_gain = PIECE_VALUE[captured];
-            // Add bonus for promotion
-            if (stand_pat + material_gain + 200 < alpha) {
-                continue; // This capture won't improve our position enough
-            }
-        }
         
         Board child = board;
         child.apply_move(m);
