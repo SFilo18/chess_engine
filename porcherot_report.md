@@ -5,3 +5,7 @@ Week 2:
 
 -Created openings.h and openings.cpp
 -Made modifications on main.cpp 
+
+Week 3:
+
+-did the Quiescence Search
