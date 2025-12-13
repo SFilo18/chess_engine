@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cstdint>
 
 
 #include "board.h"
@@ -33,6 +34,53 @@ constexpr int PIECE_VALUE[13] = {
     100, 300, 300, 500, 900, 10000  // BP, BN, BB, BR, BQ, BK
 };
 
+// Simple FNV-1a board hash for memoization (no incremental updates needed)
+constexpr std::uint64_t FNV_OFFSET = 1469598103934665603ULL;
+constexpr std::uint64_t FNV_PRIME  = 1099511628211ULL;
+
+enum TTFlag { TT_EXACT = 0, TT_LOWER = 1, TT_UPPER = 2 };
+
+struct TTEntry {
+    std::uint64_t key = 0;
+    int depth = -1;
+    int score = 0;
+    TTFlag flag = TT_EXACT;
+    Move best{0, 0, '\0'};
+};
+
+constexpr std::size_t TT_SIZE = 1 << 19; // 524288 buckets ~ a few MB
+std::vector<TTEntry> tt_table(TT_SIZE);
+
+inline bool same_move(const Move& a, const Move& b) {
+    return a.from == b.from && a.to == b.to && a.promo == b.promo;
+}
+
+std::uint64_t hash_board(const Board& b) {
+    std::uint64_t h = FNV_OFFSET;
+    for (int i = 0; i < 64; ++i) {
+        h ^= static_cast<std::uint8_t>(b.sq[i]) + 1; // +1 so EMPTY still affects hash
+        h *= FNV_PRIME;
+    }
+    h ^= static_cast<std::uint8_t>(b.sideToMove);
+    h *= FNV_PRIME;
+    h ^= b.castlingRights;
+    h *= FNV_PRIME;
+    h ^= static_cast<std::uint8_t>(b.enPassantSq + 1); // -1 -> 0, 0..63 -> 1..64
+    h *= FNV_PRIME;
+    return h;
+}
+
+inline void store_tt(std::uint64_t key, int depth, int score, TTFlag flag, const Move& best) {
+    TTEntry& slot = tt_table[key % TT_SIZE];
+    if (slot.key != key || depth >= slot.depth) {
+        slot.key = key;
+        slot.depth = depth;
+        slot.score = score;
+        slot.flag = flag;
+        slot.best = best;
+    }
+}
+
 // Basic move ordering scoring
 int score_move(const Board& board, const Move& m, int depth) {
     if (m.promo != '\0') return 20000;
@@ -55,32 +103,57 @@ int score_move(const Board& board, const Move& m, int depth) {
 // Negamax with alpha-beta pruning and time cutoff
 // Returns score from the perspective of board.sideToMove
 int negamax(Board board, int depth, int alpha, int beta) {
+  const int alpha_orig = alpha;
+  const int beta_orig = beta;
+
   if (std::chrono::steady_clock::now() >= time_limit) {
     time_over = true;
     return evaluate_position(board);
   }
 
+  std::uint64_t key = hash_board(board);
+  TTEntry& entry = tt_table[key % TT_SIZE];
+
+  // Transposition table probe
+  if (entry.key == key && entry.depth >= depth) {
+    if (entry.flag == TT_EXACT) return entry.score;
+    if (entry.flag == TT_LOWER && entry.score >= beta) return entry.score;
+    if (entry.flag == TT_UPPER && entry.score <= alpha) return entry.score;
+  }
+
   if (depth == 0) {
-    return evaluate_position(board);
+    int val = evaluate_position(board);
+    if (!time_over) {
+        store_tt(key, depth, val, TT_EXACT, Move{0, 0, '\0'});
+    }
+    return val;
   }
 
   std::vector<Move> moves = generate_legal_moves(board);
   if (moves.empty()) {
-    if (is_in_check(board)) return -1000000 + (100 - depth); // Mated
-    return 0; // Stalemate
+    int leaf_score = is_in_check(board) ? -1000000 + (100 - depth) : 0;
+    if (!time_over) {
+        store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
+    }
+    return leaf_score;
   }
+
+  Move tt_move = (entry.key == key) ? entry.best : Move{0, 0, '\0'};
 
   // MOVE ORDERING: Sort moves by score
   std::vector<std::pair<int, Move>> scored_moves;
   scored_moves.reserve(moves.size());
   for (const Move& m : moves) {
-      scored_moves.push_back({score_move(board, m, depth), m});
+      int sc = score_move(board, m, depth);
+      if (same_move(m, tt_move)) sc += 30000; // Search TT move first if available
+      scored_moves.push_back({sc, m});
   }
   
   std::sort(scored_moves.begin(), scored_moves.end(), 
             [](const auto& a, const auto& b) { return a.first > b.first; });
 
   int best = -INF;
+  Move best_move = scored_moves[0].second;
 
   for (const auto& pair : scored_moves) {
     const Move& m = pair.second;
@@ -93,8 +166,10 @@ int negamax(Board board, int depth, int alpha, int beta) {
     int score = -negamax(child, depth - 1, -beta, -alpha);
     if (time_over) break;
 
-    if (score > best)
+    if (score > best) {
       best = score;
+      best_move = m;
+    }
     if (score > alpha)
       alpha = score;
       
@@ -106,6 +181,14 @@ int negamax(Board board, int depth, int alpha, int beta) {
         }
         break;
     }
+  }
+
+  if (!time_over) {
+      TTFlag flag;
+      if (best <= alpha_orig) flag = TT_UPPER;
+      else if (best >= beta_orig) flag = TT_LOWER;
+      else flag = TT_EXACT;
+      store_tt(key, depth, best, flag, best_move);
   }
 
   return best;
@@ -148,6 +231,11 @@ int main(int argc, char *argv[]) {
 
   // 3) Generate legal moves from current position
   std::vector<Move> legal_moves = generate_legal_moves(board);
+
+  //DEBUG: print legals moves
+  for (const Move& m : legal_moves) {
+    std::cout << move_to_uci(m) <<std::endl;
+  }
 
   if (legal_moves.empty()) {
     // No legal moves: checkmate

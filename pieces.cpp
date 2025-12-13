@@ -20,10 +20,9 @@ bool is_square_attacked(const Board& board, int square, Color by_color) {
     if (Attacks::king(square) & board.pieces[PT_KING] & attackers) 
         return true;
     
-    // Pawns: check if a pawn of opposite color could attack here
-    // If checking if WHITE attacks square X, use BLACK pawn attack pattern from X
-    Color opposite = (by_color == WHITE) ? BLACK : WHITE;
-    if (Attacks::pawn(opposite, square) & board.pieces[PT_PAWN] & attackers) 
+    // Pawns: check if a pawn of by_color could attack here
+    // Use that color's attack pattern from the target square
+    if (Attacks::pawn(by_color, square) & board.pieces[PT_PAWN] & attackers) 
         return true;
     
     // Sliding pieces: bishops/rooks/queens
