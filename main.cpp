@@ -100,6 +100,111 @@ int score_move(const Board& board, const Move& m, int depth) {
     return 0;
 }
 
+// Generate only capture moves (including promotions)
+std::vector<Move> generate_captures(const Board& board) {
+    std::vector<Move> all_moves = generate_legal_moves(board);
+    std::vector<Move> captures;
+    captures.reserve(all_moves.size() / 3); // Rough estimate
+    
+    for (const Move& m : all_moves) {
+        // Capture if target square has enemy piece
+        if (board.sq[m.to] != EMPTY) {
+            captures.push_back(m);
+        }
+        // En passant capture
+        else if ((board.sq[m.from] == WP || board.sq[m.from] == BP) && 
+                 m.to == board.enPassantSq && board.enPassantSq != -1) {
+            captures.push_back(m);
+        }
+        // Promotions are tactical too
+        else if (m.promo != '\0') {
+            captures.push_back(m);
+        }
+    }
+    
+    return captures;
+}
+
+// Forward declaration
+int negamax(Board board, int depth, int alpha, int beta);
+
+// Quiescence Search: Search only tactical moves until position is quiet
+// This prevents the horizon effect where we stop searching right before a big capture
+int quiescence(Board board, int alpha, int beta) {
+    // Check time limit
+    if (std::chrono::steady_clock::now() >= time_limit) {
+        time_over = true;
+        return evaluate_position(board);
+    }
+    
+    // Stand pat: If we do nothing, what's the score?
+    // This is crucial - we can always choose to not make a capture
+    int stand_pat = evaluate_position(board);
+    
+    // Beta cutoff: Position is already too good for opponent
+    if (stand_pat >= beta) {
+        return beta;
+    }
+    
+    // Update alpha
+    if (stand_pat > alpha) {
+        alpha = stand_pat;
+    }
+    
+    // Generate and search all captures
+    std::vector<Move> captures = generate_captures(board);
+    
+    // If no captures, position is quiet - return static eval
+    if (captures.empty()) {
+        return stand_pat;
+    }
+    
+    // Sort captures by MVV-LVA (best captures first)
+    std::vector<std::pair<int, Move>> scored_captures;
+    scored_captures.reserve(captures.size());
+    for (const Move& m : captures) {
+        int score = score_move(board, m, 0); // depth=0 for quiescence
+        scored_captures.push_back({score, m});
+    }
+    std::sort(scored_captures.begin(), scored_captures.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    
+    // Search each capture
+    for (const auto& pair : scored_captures) {
+        const Move& m = pair.second;
+        
+        if (time_over) break;
+        
+        // Delta pruning: Skip captures that can't possibly improve alpha
+        // If we're down a queen and capture a pawn, it won't help
+        Piece captured = board.sq[m.to];
+        if (captured != EMPTY && m.promo == '\0') {
+            int material_gain = PIECE_VALUE[captured];
+            // Add bonus for promotion
+            if (stand_pat + material_gain + 200 < alpha) {
+                continue; // This capture won't improve our position enough
+            }
+        }
+        
+        Board child = board;
+        child.apply_move(m);
+        
+        int score = -quiescence(child, -beta, -alpha);
+        
+        if (time_over) break;
+        
+        if (score >= beta) {
+            return beta; // Beta cutoff
+        }
+        
+        if (score > alpha) {
+            alpha = score;
+        }
+    }
+    
+    return alpha;
+}
+
 // Negamax with alpha-beta pruning and time cutoff
 // Returns score from the perspective of board.sideToMove
 int negamax(Board board, int depth, int alpha, int beta) {
@@ -121,12 +226,9 @@ int negamax(Board board, int depth, int alpha, int beta) {
     if (entry.flag == TT_UPPER && entry.score <= alpha) return entry.score;
   }
 
+  // At depth 0, enter quiescence search instead of returning static eval
   if (depth == 0) {
-    int val = evaluate_position(board);
-    if (!time_over) {
-        store_tt(key, depth, val, TT_EXACT, Move{0, 0, '\0'});
-    }
-    return val;
+    return quiescence(board, alpha, beta);
   }
 
   std::vector<Move> moves = generate_legal_moves(board);
@@ -232,13 +334,8 @@ int main(int argc, char *argv[]) {
   // 3) Generate legal moves from current position
   std::vector<Move> legal_moves = generate_legal_moves(board);
 
-  //DEBUG: print legals moves
-  for (const Move& m : legal_moves) {
-    std::cout << move_to_uci(m) <<std::endl;
-  }
-
   if (legal_moves.empty()) {
-    // No legal moves: checkmate
+    // No legal moves: checkmate or stalemate
     std::ofstream out(output_filename);
     if (!out) {
       std::cerr << "Could not open output file: " << output_filename << "\n";
@@ -290,14 +387,6 @@ int main(int argc, char *argv[]) {
     if (!time_over) {
       best_move_overall = best_move_this_depth;
       best_score_overall = best_score_this_depth;
-      
-      //auto now = std::chrono::steady_clock::now();
-      //auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
-      
-      //std::cout << "Depth " << depth << ": " 
-                //<< move_to_uci(best_move_overall) 
-                //<< " (score " << best_score_overall << ") "
-                //<< elapsed_ms << "ms" << std::endl;
     }
   }
 
