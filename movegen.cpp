@@ -106,9 +106,14 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         Bitboard ep_bb = square_bb(board.enPassantSq);
         Bitboard ep_attackers = Attacks::pawn(them, board.enPassantSq) & our_pawns;
         
+        // Only pawns on the correct rank can capture en passant
+        int required_rank = (us == WHITE) ? 4 : 3;  // Rank 5 for White, Rank 4 for Black
+        
         while (ep_attackers) {
             int from = pop_lsb(ep_attackers);
-            moves.push_back({from, board.enPassantSq, '\0'});
+            if (rank_of(from) == required_rank) {
+                moves.push_back({from, board.enPassantSq, '\0'});
+            }
         }
     }
 }
