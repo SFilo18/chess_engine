@@ -14,3 +14,7 @@ Week 3:
 -added move ordering to improve search performance (depth 3->5)
 -lookup tables for array board representation improvement
 -incremental evaluation improved (depth 5->7)
+
+Week 4:
+-audited the system for illegal moves
+-fixed illegal en passant and king capturing moves

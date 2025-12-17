@@ -27,7 +27,7 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
     
     Bitboard our_pawns = board.pieces[PT_PAWN] & board.colors[us];
     Bitboard empty = ~board.occupied;
-    Bitboard enemies = board.colors[them];
+    Bitboard enemies = board.colors[them] & ~board.pieces[PT_KING];  // NO KING CAPTURE
     
     int up = (us == WHITE) ? 8 : -8;  // Direction pawns move
     int start_rank = (us == WHITE) ? 1 : 6;
@@ -122,7 +122,7 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
 static void generate_knight_moves_bb(const Board& board, std::vector<Move>& moves) {
     Color us = board.sideToMove;
     Bitboard our_knights = board.pieces[PT_KNIGHT] & board.colors[us];
-    Bitboard targets = ~board.colors[us];  // Can move to empty or enemy squares
+    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  // NO KING CAPTURE
     
     while (our_knights) {
         int from = pop_lsb(our_knights);
@@ -135,7 +135,7 @@ static void generate_knight_moves_bb(const Board& board, std::vector<Move>& move
 static void generate_bishop_moves_bb(const Board& board, std::vector<Move>& moves) {
     Color us = board.sideToMove;
     Bitboard our_bishops = board.pieces[PT_BISHOP] & board.colors[us];
-    Bitboard targets = ~board.colors[us];
+    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  // NO KING CAPTURE
     
     while (our_bishops) {
         int from = pop_lsb(our_bishops);
@@ -148,7 +148,7 @@ static void generate_bishop_moves_bb(const Board& board, std::vector<Move>& move
 static void generate_rook_moves_bb(const Board& board, std::vector<Move>& moves) {
     Color us = board.sideToMove;
     Bitboard our_rooks = board.pieces[PT_ROOK] & board.colors[us];
-    Bitboard targets = ~board.colors[us];
+    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  // NO KING CAPTURE
     
     while (our_rooks) {
         int from = pop_lsb(our_rooks);
@@ -161,7 +161,7 @@ static void generate_rook_moves_bb(const Board& board, std::vector<Move>& moves)
 static void generate_queen_moves_bb(const Board& board, std::vector<Move>& moves) {
     Color us = board.sideToMove;
     Bitboard our_queens = board.pieces[PT_QUEEN] & board.colors[us];
-    Bitboard targets = ~board.colors[us];
+    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  // NO KING CAPTURE
     
     while (our_queens) {
         int from = pop_lsb(our_queens);
@@ -178,7 +178,7 @@ static void generate_king_moves_bb(const Board& board, std::vector<Move>& moves)
     if (our_king == 0) return;  // No king
     
     int from = lsb(our_king);
-    Bitboard targets = ~board.colors[us];
+    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  // 🛡️ NO KING CAPTURE
     Bitboard attacks = Attacks::king(from) & targets;
     add_moves(moves, from, attacks);
     
