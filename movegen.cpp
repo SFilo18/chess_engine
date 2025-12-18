@@ -218,7 +218,7 @@ static void generate_king_moves_bb(const Board& board, std::vector<Move>& moves)
     }
 }
 
-// NEW: Fast bitboard-based pseudo-legal move generation
+// Fast bitboard-based pseudo-legal move generation
 std::vector<Move> generate_pseudo_legal_moves(const Board& board) {
     std::vector<Move> moves;
     moves.reserve(64);  // Typical position has ~35 moves
@@ -256,8 +256,17 @@ bool is_move_legal(const Board& board, const Move& move) {
     }
 
     tmp.apply_move(move);
-    tmp.sideToMove = moving;
-    return !is_in_check(tmp);
+    // After apply_move, sideToMove has switched to opponent
+    // We need to check if the player who just moved has their king in check
+   
+    Color us = moving;  // The player who just moved
+    Color them = Board::opposite_color(us);  // The opponent
+    
+    // Find our king and check if it's attacked
+    int our_king_sq = find_king(tmp, us);
+    if (our_king_sq < 0) return false;
+    
+    return !is_square_attacked(tmp, our_king_sq, them);
 }
 
 std::vector<Move> generate_legal_moves(const Board& board) {

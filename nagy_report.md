@@ -18,3 +18,5 @@ Week 3:
 Week 4:
 -audited the system for illegal moves
 -fixed illegal en passant and king capturing moves
+-fixed timeout issues
+-fixed ignoring checks

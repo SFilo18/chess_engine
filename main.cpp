@@ -336,7 +336,7 @@ int main(int argc, char *argv[]) {
     return 0;
   }
 
-  // 4) Set up time control: 9.5 seconds from now
+  // 4) Set up time control: 8.5 seconds from now
   auto start = std::chrono::steady_clock::now();
   time_limit = start + std::chrono::milliseconds(8500);
   time_over = false;
