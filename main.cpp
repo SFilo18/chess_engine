@@ -336,9 +336,9 @@ int main(int argc, char *argv[]) {
     return 0;
   }
 
-  // 4) Set up time control: 9.9 seconds from now
+  // 4) Set up time control: 9.5 seconds from now
   auto start = std::chrono::steady_clock::now();
-  time_limit = start + std::chrono::milliseconds(9900);
+  time_limit = start + std::chrono::milliseconds(8500);
   time_over = false;
   
   // Clear killers
@@ -360,6 +360,13 @@ int main(int argc, char *argv[]) {
     for (const Move &m : legal_moves) {
       if (time_over)
         break;
+
+      // Check: Don't start new move evaluation if less than 1s remaining AND at depth 5+
+      auto now = std::chrono::steady_clock::now();
+      auto remaining = std::chrono::milliseconds(8500) - (now - start);
+      if (depth >= 5 && remaining < std::chrono::milliseconds(1000)) {
+        break;  // Not enough time for this move
+      }
 
       Board child = board;
       child.apply_move(m);

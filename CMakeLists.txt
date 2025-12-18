@@ -19,11 +19,17 @@ set(STONKFISH_SOURCES
     attacks.cpp
 )
 
-# Main engine
+# Main engine (file-based)
 add_executable(stonkfish
     main.cpp
     ${STONKFISH_SOURCES}
 )
+
+# UCI engine (for Lichess bot) - COMMENTED OUT
+# add_executable(stonkfish_uci
+#     uci_main.cpp
+#     ${STONKFISH_SOURCES}
+# )
 
 # Random-move player
 add_executable(random_player
