@@ -25,11 +25,10 @@ add_executable(stonkfish
     ${STONKFISH_SOURCES}
 )
 
-# UCI engine (for Lichess bot) - COMMENTED OUT
-# add_executable(stonkfish_uci
-#     uci_main.cpp
-#     ${STONKFISH_SOURCES}
-# )
+#add_executable(stonkfish_uci
+#    uci_main.cpp
+#    ${STONKFISH_SOURCES}
+#)
 
 # Random-move player
 add_executable(random_player

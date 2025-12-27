@@ -250,7 +250,8 @@ bool is_move_legal(const Board& board, const Move& move) {
         
         // Use new is_square_attacked (was _bb)
         if (is_square_attacked(board, from, enemy) ||
-            is_square_attacked(board, step, enemy)) {
+            is_square_attacked(board, step, enemy) ||
+            is_square_attacked(board, move.to, enemy)) {
             return false;
         }
     }
