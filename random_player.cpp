@@ -13,6 +13,10 @@ int main(int argc, char* argv[]) {
     std::string history_filename;
     std::string output_filename;
 
+    // Initialize tables
+    Attacks::init();
+    init_pst();
+
     // Parse args: -H history -m output
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];

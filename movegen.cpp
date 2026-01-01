@@ -49,7 +49,7 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         // Check for promotion
         if (rank_of(to) == promo_rank) {
             moves.push_back({from, to, 'q'});
-            moves.push_back({from, to, 'k'});  // knight
+            moves.push_back({from, to, 'n'});  // knight
         } else {
             moves.push_back({from, to, '\0'});
         }
@@ -79,7 +79,7 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         
         if (rank_of(to) == promo_rank) {
             moves.push_back({from, to, 'q'});
-            moves.push_back({from, to, 'k'});
+            moves.push_back({from, to, 'n'});
         } else {
             moves.push_back({from, to, '\0'});
         }
@@ -95,7 +95,7 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         
         if (rank_of(to) == promo_rank) {
             moves.push_back({from, to, 'q'});
-            moves.push_back({from, to, 'k'});
+            moves.push_back({from, to, 'n'});
         } else {
             moves.push_back({from, to, '\0'});
         }
