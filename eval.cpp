@@ -228,8 +228,23 @@ int update_white_static_eval(const Board& board,
     return eval;
 }
 
-// Returns the pre-calculated board evaluation instantly (O(1)).
+// Returns the pre-calculated board evaluation instantly (O(1)). 
+// Added manual penalty to avoid draws
 int evaluate_position(const Board& board) {
-    return eval_from_side_to_move(board, board.eval);
+    int score = eval_from_side_to_move(board, board.eval);
+
+    constexpr int WIN_THRESH = 100;      // only push when winning 
+    constexpr int START_PLY  = 60;       // start penalizing after 30 full moves with no pawn/capture
+    constexpr int SCALE      = 4;        // penalty per ply above START_PLY
+    constexpr int MAX_PEN    = 200;      // capped above so it doesn't dominate actual eval
+
+    if (score > WIN_THRESH && board.halfmoveClock > START_PLY) {
+        int pen = (board.halfmoveClock - START_PLY) * SCALE;
+        if (pen > MAX_PEN) pen = MAX_PEN;
+        score -= pen;
+    }
+
+    return score;
+
 }
 
