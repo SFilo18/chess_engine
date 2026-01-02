@@ -20,6 +20,36 @@ namespace {
 constexpr int INF = 1000000000;
 constexpr int MAX_DEPTH = 10; // upper bound on search depth
 
+
+// ---------- PERFT (movegen correctness test) ----------
+static std::uint64_t perft(Board b, int depth) {
+    if (depth == 0) return 1ULL;
+
+    std::vector<Move> moves = generate_legal_moves(b);
+    std::uint64_t nodes = 0;
+    for (const Move& m : moves) {
+        Board child = b;
+        child.apply_move(m);
+        nodes += perft(child, depth - 1);
+    }
+    return nodes;
+}
+
+static void perft_divide(Board b, int depth) {
+    std::vector<Move> moves = generate_legal_moves(b);
+    std::uint64_t total = 0;
+
+    for (const Move& m : moves) {
+        Board child = b;
+        child.apply_move(m);
+        std::uint64_t n = perft(child, depth - 1);
+        std::cout << move_to_uci(m) << ": " << n << "\n";
+        total += n;
+    }
+    std::cout << "Total: " << total << "\n";
+}
+
+
 // Time control globals for the current search
 std::chrono::steady_clock::time_point time_limit;
 bool time_over = false;
@@ -293,6 +323,33 @@ int main(int argc, char *argv[]) {
   // Initialize lookup tables once at startup
   Attacks::init();
   init_pst();
+
+    // --- PERFT MODE ---
+  if (argc >= 3 && std::string(argv[1]) == "--perft") {
+    std::string which = argv[2];
+    int depth = (argc >= 4) ? std::stoi(argv[3]) : 5;
+
+    Board b;
+    if (which == "start") {
+      b.initialize_starting_position();
+    } else if (which == "kiwipete") {
+      // Famous test position
+      b.load_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1");
+    } else {
+      // Treat argv[2] as a FEN string (quote it in the shell)
+      if (!b.load_fen(which)) {
+        std::cerr << "Bad FEN.\n";
+        return 1;
+      }
+    }
+
+    for (int d = 1; d <= depth; ++d) {
+      std::uint64_t n = perft(b, d);
+      std::cout << "perft(" << d << ") = " << n << "\n";
+    }
+    return 0;
+  }
+
   
   std::string history_filename;
   std::string output_filename;

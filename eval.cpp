@@ -196,7 +196,7 @@ int update_white_static_eval(const Board& board,
             case 'q': final_p = (c == WHITE) ? WQ : BQ; break;
             case 'r': final_p = (c == WHITE) ? WR : BR; break;
             case 'b': final_p = (c == WHITE) ? WB : BB; break;
-            case 'n': final_p = (c == WHITE) ? WN : BN; break;
+            case 'k': final_p = (c == WHITE) ? WN : BN; break;
         }
     }
     eval += PIECE_SIGN[final_p] * PST[final_p][to];
@@ -233,6 +233,3 @@ int evaluate_position(const Board& board) {
     return eval_from_side_to_move(board, board.eval);
 }
 
-
-
-// negamax is taking way too long

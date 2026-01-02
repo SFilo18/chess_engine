@@ -49,10 +49,13 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         // Check for promotion
         if (rank_of(to) == promo_rank) {
             moves.push_back({from, to, 'q'});
-            moves.push_back({from, to, 'n'});  // knight
-        } else {
+            moves.push_back({from, to, 'r'});
+            moves.push_back({from, to, 'b'});
+            moves.push_back({from, to, 'k'});  
+            } 
+        else {
             moves.push_back({from, to, '\0'});
-        }
+}
     }
     
     // Double pushes (pawns on start rank)
@@ -79,8 +82,11 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         
         if (rank_of(to) == promo_rank) {
             moves.push_back({from, to, 'q'});
-            moves.push_back({from, to, 'n'});
-        } else {
+            moves.push_back({from, to, 'r'});
+            moves.push_back({from, to, 'b'});
+            moves.push_back({from, to, 'k'});  
+        } 
+        else {
             moves.push_back({from, to, '\0'});
         }
     }
@@ -95,8 +101,11 @@ static void generate_pawn_moves_bb(const Board& board, std::vector<Move>& moves)
         
         if (rank_of(to) == promo_rank) {
             moves.push_back({from, to, 'q'});
-            moves.push_back({from, to, 'n'});
-        } else {
+            moves.push_back({from, to, 'r'});
+            moves.push_back({from, to, 'b'});
+            moves.push_back({from, to, 'k'});
+        } 
+        else {
             moves.push_back({from, to, '\0'});
         }
     }
@@ -178,7 +187,7 @@ static void generate_king_moves_bb(const Board& board, std::vector<Move>& moves)
     if (our_king == 0) return;  // No king
     
     int from = lsb(our_king);
-    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  // 🛡️ NO KING CAPTURE
+    Bitboard targets = ~board.colors[us] & ~board.pieces[PT_KING];  //  NO KING CAPTURE
     Bitboard attacks = Attacks::king(from) & targets;
     add_moves(moves, from, attacks);
     
