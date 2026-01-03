@@ -20,36 +20,6 @@ namespace {
 constexpr int INF = 1000000000;
 constexpr int MAX_DEPTH = 10; // upper bound on search depth
 
-
-// ---------- PERFT (movegen correctness test) ----------
-static std::uint64_t perft(Board b, int depth) {
-    if (depth == 0) return 1ULL;
-
-    std::vector<Move> moves = generate_legal_moves(b);
-    std::uint64_t nodes = 0;
-    for (const Move& m : moves) {
-        Board child = b;
-        child.apply_move(m);
-        nodes += perft(child, depth - 1);
-    }
-    return nodes;
-}
-
-static void perft_divide(Board b, int depth) {
-    std::vector<Move> moves = generate_legal_moves(b);
-    std::uint64_t total = 0;
-
-    for (const Move& m : moves) {
-        Board child = b;
-        child.apply_move(m);
-        std::uint64_t n = perft(child, depth - 1);
-        std::cout << move_to_uci(m) << ": " << n << "\n";
-        total += n;
-    }
-    std::cout << "Total: " << total << "\n";
-}
-
-
 // Time control globals for the current search
 std::chrono::steady_clock::time_point time_limit;
 bool time_over = false;
@@ -101,7 +71,7 @@ std::uint64_t hash_board(const Board& b) {
 }
 
 inline void store_tt(std::uint64_t key, int depth, int score, TTFlag flag, const Move& best) {
-    TTEntry& slot = tt_table[key % TT_SIZE];
+    TTEntry& slot = tt_table[key & (TT_SIZE - 1)];
     if (slot.key != key || depth >= slot.depth) {
         slot.key = key;
         slot.depth = depth;
@@ -158,11 +128,11 @@ std::vector<Move> generate_captures(const Board& board) {
 }
 
 // Forward declaration
-int negamax(Board board, int depth, int alpha, int beta);
+int negamax(const Board& board, int depth, int alpha, int beta);
 
 // Quiescence Search: Search only tactical moves until position is quiet
 // This prevents the horizon effect where we stop searching right before a big capture
-int quiescence(Board board, int alpha, int beta) {
+int quiescence(const Board& board, int alpha, int beta) {
     // Check time limit
     if (std::chrono::steady_clock::now() >= time_limit) {
         time_over = true;
@@ -228,7 +198,7 @@ int quiescence(Board board, int alpha, int beta) {
 
 // Negamax with alpha-beta pruning and time cutoff
 // Returns score from the perspective of board.sideToMove
-int negamax(Board board, int depth, int alpha, int beta) {
+int negamax(const Board& board, int depth, int alpha, int beta) {
   const int alpha_orig = alpha;
   const int beta_orig = beta;
 
@@ -238,7 +208,7 @@ int negamax(Board board, int depth, int alpha, int beta) {
   }
 
   std::uint64_t key = hash_board(board);
-  TTEntry& entry = tt_table[key % TT_SIZE];
+  TTEntry& entry = tt_table[key & (TT_SIZE - 1)];
 
   // Transposition table probe
   if (entry.key == key && entry.depth >= depth) {
@@ -323,33 +293,6 @@ int main(int argc, char *argv[]) {
   // Initialize lookup tables once at startup
   Attacks::init();
   init_pst();
-
-    // --- PERFT MODE ---
-  if (argc >= 3 && std::string(argv[1]) == "--perft") {
-    std::string which = argv[2];
-    int depth = (argc >= 4) ? std::stoi(argv[3]) : 5;
-
-    Board b;
-    if (which == "start") {
-      b.initialize_starting_position();
-    } else if (which == "kiwipete") {
-      // Famous test position
-      b.load_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1");
-    } else {
-      // Treat argv[2] as a FEN string (quote it in the shell)
-      if (!b.load_fen(which)) {
-        std::cerr << "Bad FEN.\n";
-        return 1;
-      }
-    }
-
-    for (int d = 1; d <= depth; ++d) {
-      std::uint64_t n = perft(b, d);
-      std::cout << "perft(" << d << ") = " << n << "\n";
-    }
-    return 0;
-  }
-
   
   std::string history_filename;
   std::string output_filename;
@@ -456,3 +399,6 @@ int main(int argc, char *argv[]) {
 
   return 0;
 }
+
+// To implement Null pruning
+// seperated Perft locally for testing
