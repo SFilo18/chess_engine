@@ -2,6 +2,8 @@
 #include "move.h"
 #include "movegen.h"
 #include "pieces.h"
+#include "attacks.h"
+#include "eval.h"
 
 #include <vector>
 #include <string>

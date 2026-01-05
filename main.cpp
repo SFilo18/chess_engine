@@ -18,6 +18,7 @@
 namespace {
 
 constexpr int INF = 1000000000;
+constexpr int MATE_SCORE = 1000000; // large enough to dominate evaluation
 constexpr int MAX_DEPTH = 10; // upper bound on search depth
 
 // Time control globals for the current search
@@ -128,7 +129,7 @@ std::vector<Move> generate_captures(const Board& board) {
 }
 
 // Forward declaration
-int negamax(const Board& board, int depth, int alpha, int beta);
+int negamax(const Board& board, int depth, int alpha, int beta, int ply);
 
 // Quiescence Search: Search only tactical moves until position is quiet
 // This prevents the horizon effect where we stop searching right before a big capture
@@ -198,7 +199,7 @@ int quiescence(const Board& board, int alpha, int beta) {
 
 // Negamax with alpha-beta pruning and time cutoff
 // Returns score from the perspective of board.sideToMove
-int negamax(const Board& board, int depth, int alpha, int beta) {
+int negamax(const Board& board, int depth, int alpha, int beta, int ply) {
   const int alpha_orig = alpha;
   const int beta_orig = beta;
 
@@ -217,6 +218,8 @@ int negamax(const Board& board, int depth, int alpha, int beta) {
     if (entry.flag == TT_UPPER && entry.score <= alpha) return entry.score;
   }
 
+  bool in_check = is_in_check(board);
+
   // At depth 0, enter quiescence search instead of returning static eval
   if (depth == 0) {
     return quiescence(board, alpha, beta);
@@ -224,7 +227,7 @@ int negamax(const Board& board, int depth, int alpha, int beta) {
 
   std::vector<Move> moves = generate_legal_moves(board);
   if (moves.empty()) {
-    int leaf_score = is_in_check(board) ? -1000000 + (100 - depth) : 0;
+    int leaf_score = in_check ? (-MATE_SCORE + ply) : 0;
     if (!time_over) {
         store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
     }
@@ -256,7 +259,13 @@ int negamax(const Board& board, int depth, int alpha, int beta) {
     Board child = board;
     child.apply_move(m);
 
-    int score = -negamax(child, depth - 1, -beta, -alpha);
+    int next_depth = depth - 1;
+    // Check extension: search one ply deeper when the side to move is in check
+    if (in_check && next_depth < depth) {
+        next_depth += 1;
+    }
+
+    int score = -negamax(child, next_depth, -beta, -alpha, ply + 1);
     if (time_over) break;
 
     if (score > best) {
@@ -336,6 +345,11 @@ int main(int argc, char *argv[]) {
     return 0;
   }
 
+  // DEBUG: DO NOT REMOVE
+  // for (const Move& m : legal_moves) {
+  //   std::cout << move_to_uci(m) << '\n';
+  // }
+
   // 4) Set up time control: 8.5 seconds from now
   auto start = std::chrono::steady_clock::now();
   time_limit = start + std::chrono::milliseconds(8500);
@@ -371,7 +385,7 @@ int main(int argc, char *argv[]) {
       Board child = board;
       child.apply_move(m);
 
-      int score = -negamax(child, depth - 1, -INF, INF);
+      int score = -negamax(child, depth - 1, -INF, INF, 1);
       if (time_over)
         break;
 
