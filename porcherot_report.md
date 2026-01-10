@@ -9,3 +9,8 @@ Week 2:
 Week 3:
 
 -did the Quiescence Search
+
+Week 4: 
+
+-fixed bugs 
+- started to implement late move reductions 

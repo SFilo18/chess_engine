@@ -307,39 +307,99 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
   int best = -INF;
   Move best_move = scored_moves[0].second;
 
+  // --- Late Move Reductions (LMR) ---
+// For quiet, non-checking moves searched later in the move list, reduce the
+// depth by a small amount (R). If the reduced search suggests the move might
+// beat alpha, re-search at full depth.
+//
+// We avoid reducing:
+//  - tactical moves (captures, promotions, en-passant)
+//  - checking moves
+//  - TT move / killer moves
+//  - positions where side to move is in check
+//
+// Reduction schedule is intentionally conservative for MAX_DEPTH=10.
+
+  int move_index = 0;
   for (const auto& pair : scored_moves) {
     const Move& m = pair.second;
-    
+
     if (time_over) break;
+
+    // Classify move before making it (needed for en-passant detection).
+    const Piece moving = board.sq[m.from];
+    const Piece target = board.sq[m.to];
+    const bool is_ep = ((moving == WP || moving == BP) && m.to == board.enPassantSq);
+    const bool is_capture = (target != EMPTY) || is_ep;
+    const bool is_promo = (m.promo != '\0');
+    const bool is_quiet = !is_capture && !is_promo;
+
+    const bool is_tt = same_move(m, tt_move);
+    const bool is_killer = same_move(m, killers[depth][0]) || same_move(m, killers[depth][1]);
 
     Board child = board;
     child.apply_move(m);
 
+    // After our move, opponent is to move; if they're in check, our move gives check.
+    const bool gives_check = is_in_check(child);
+
     int next_depth = depth - 1;
-    // Check extension: search one ply deeper when the side to move is in check
+
+    // Existing check extension (keep yours)
     if (in_check && next_depth < depth) {
         next_depth += 1;
     }
 
-    int score = -negamax(child, next_depth, -beta, -alpha, ply + 1, rep_count);
+    // Decide reduction amount
+    int reduction = 0;
+    if (depth >= 3 && move_index >= 3 &&
+        is_quiet && !gives_check &&
+        !in_check && !is_tt && !is_killer) {
+
+        reduction = 1;
+        if (depth >= 6 && move_index >= 6) reduction = 2;
+        if (depth >= 8 && move_index >= 10) reduction = 3;
+    }
+
+    int score;
+    if (reduction > 0) {
+        const int reduced_depth = std::max(0, next_depth - reduction);
+
+        // Reduced-depth *null-window* search around alpha
+        score = -negamax(child, reduced_depth, -(alpha + 1), -alpha, ply + 1, rep_count);
+        if (time_over) break;
+
+        // If it looks promising, re-search at full depth
+        if (score > alpha && score < beta) {
+            score = -negamax(child, next_depth, -beta, -alpha, ply + 1, rep_count);
+        }
+    } else {
+        // Normal full-depth search
+        score = -negamax(child, next_depth, -beta, -alpha, ply + 1, rep_count);
+    }
+
     if (time_over) break;
 
     if (score > best) {
-      best = score;
-      best_move = m;
+        best = score;
+        best_move = m;
     }
-    if (score > alpha)
-      alpha = score;
-      
+    if (score > alpha) {
+        alpha = score;
+    }
+
     if (alpha >= beta) {
-        // BETA CUTOFF: Store killer move if quiet
-        if (board.sq[m.to] == EMPTY && m.promo == '\0') {
+        // Store killer only for quiet moves (important: EP is NOT quiet)
+        if (is_quiet) {
             killers[depth][1] = killers[depth][0];
             killers[depth][0] = m;
         }
         break;
     }
-  }
+
+    ++move_index;
+}
+
 
   if (!time_over) {
       TTFlag flag;
