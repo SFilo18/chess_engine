@@ -14,6 +14,7 @@
 #include "movegen.h"
 #include "attacks.h"
 #include "pieces.h"
+#include "zobrist.h"
 
 namespace {
 
@@ -35,10 +36,6 @@ constexpr int PIECE_VALUE[13] = {
     100, 300, 300, 500, 900, 10000  // BP, BN, BB, BR, BQ, BK
 };
 
-// Simple FNV-1a board hash for memoization (no incremental updates needed)
-constexpr std::uint64_t FNV_OFFSET = 1469598103934665603ULL;
-constexpr std::uint64_t FNV_PRIME  = 1099511628211ULL;
-
 enum TTFlag { TT_EXACT = 0, TT_LOWER = 1, TT_UPPER = 2 };
 
 inline int file_of(int sq) { return sq & 7; }
@@ -57,21 +54,6 @@ std::vector<TTEntry> tt_table(TT_SIZE);
 
 inline bool same_move(const Move& a, const Move& b) {
     return a.from == b.from && a.to == b.to && a.promo == b.promo;
-}
-
-std::uint64_t hash_board(const Board& b) {
-    std::uint64_t h = FNV_OFFSET;
-    for (int i = 0; i < 64; ++i) {
-        h ^= static_cast<std::uint8_t>(b.sq[i]) + 1; // +1 so EMPTY still affects hash
-        h *= FNV_PRIME;
-    }
-    h ^= static_cast<std::uint8_t>(b.sideToMove);
-    h *= FNV_PRIME;
-    h ^= b.castlingRights;
-    h *= FNV_PRIME;
-    h ^= static_cast<std::uint8_t>(b.enPassantSq + 1); // -1 -> 0, 0..63 -> 1..64
-    h *= FNV_PRIME;
-    return h;
 }
 
 inline void store_tt(std::uint64_t key, int depth, int score, TTFlag flag, const Move& best) {
@@ -204,19 +186,6 @@ int quiescence(const Board& board, int alpha, int beta) {
 
 // threefold repition helpers
 std::uint64_t repetition_key(const Board& b) {
-    std::uint64_t h = FNV_OFFSET;
-
-    for (int i = 0; i < 64; ++i) {
-        h ^= static_cast<std::uint8_t>(b.sq[i]) + 1;
-        h *= FNV_PRIME;
-    }
-
-    h ^= static_cast<std::uint8_t>(b.sideToMove);
-    h *= FNV_PRIME;
-
-    h ^= b.castlingRights;
-    h *= FNV_PRIME;
-
     int ep = b.enPassantSq;
     if (ep != -1) {
         bool ep_capture_possible = false;
@@ -246,10 +215,16 @@ std::uint64_t repetition_key(const Board& b) {
 
         if (!ep_capture_possible) ep = -1;
     }
-
-    h ^= static_cast<std::uint8_t>(ep + 1); // -1->0, 0..63->1..64
-    h *= FNV_PRIME;
-
+    if (ep == b.enPassantSq) {
+        return b.zobrist_key;
+    }
+    std::uint64_t h = b.zobrist_key;
+    if (b.enPassantSq != -1) {
+        h ^= Zobrist::en_passant_key(b.enPassantSq);
+    }
+    if (ep != -1) {
+        h ^= Zobrist::en_passant_key(ep);
+    }
     return h;
 }
 
@@ -289,7 +264,7 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
     return 0; // draw
   }
 
-  std::uint64_t key = hash_board(board);
+  std::uint64_t key = board.zobrist_key;
   TTEntry& entry = tt_table[key & (TT_SIZE - 1)];
 
   // Transposition table probe
@@ -383,6 +358,7 @@ int main(int argc, char *argv[]) {
   // Initialize lookup tables once at startup
   Attacks::init();
   init_pst();
+  Zobrist::init();
   RepMap rep_count;
   
   std::string history_filename;

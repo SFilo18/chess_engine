@@ -1,6 +1,7 @@
 #include "board.h"
 #include "eval.h"
 #include "move.h"
+#include "zobrist.h"
 #include <sstream>
 #include <cctype>
 #include <cstdlib>
@@ -20,6 +21,7 @@ void Board::clear() {
     enPassantSq = -1;
     halfmoveClock = 0;
     fullmoveNumber = 1;
+    zobrist_key = 0;
 }
 
 // Rebuild bitboards from the mailbox representation
@@ -89,6 +91,7 @@ void Board::initialize_starting_position() {
     
     // Calculate initial static evaluation
     eval = compute_white_eval(*this);
+    zobrist_key = Zobrist::hash_board(*this);
 }
 
 int char_to_digit(char c) {
@@ -210,6 +213,7 @@ bool Board::load_fen(const std::string& fen) {
     
     // Calculate initial static evaluation
     eval = compute_white_eval(*this);
+    zobrist_key = Zobrist::hash_board(*this);
     
     return true;
 }
@@ -223,6 +227,8 @@ void Board::apply_move(const Move& move) {
     bool isCapture = (sq[move.to] != EMPTY);
     bool is_castling = false;
     bool is_en_passant = false;
+    int old_ep = enPassantSq;
+    std::uint8_t old_castling = castlingRights;
 
     // Castling - King moves 2 squares.
     if ((p == WK || p == BK) && std::abs(file_of(move.to) - file_of(move.from)) == 2) {
@@ -270,6 +276,17 @@ void Board::apply_move(const Move& move) {
     if (!is_en_passant && isCapture) {
         update_rook_rights_capture(move.to, sq[move.to]);
     }
+    if (old_castling != castlingRights) {
+        if (old_castling & WK_CA) zobrist_key ^= Zobrist::castling_key(0);
+        if (old_castling & WQ_CA) zobrist_key ^= Zobrist::castling_key(1);
+        if (old_castling & BK_CA) zobrist_key ^= Zobrist::castling_key(2);
+        if (old_castling & BQ_CA) zobrist_key ^= Zobrist::castling_key(3);
+
+        if (castlingRights & WK_CA) zobrist_key ^= Zobrist::castling_key(0);
+        if (castlingRights & WQ_CA) zobrist_key ^= Zobrist::castling_key(1);
+        if (castlingRights & BK_CA) zobrist_key ^= Zobrist::castling_key(2);
+        if (castlingRights & BQ_CA) zobrist_key ^= Zobrist::castling_key(3);
+    }
 
     // Halfmove clock: reset on pawn move or capture, else increment
     if (isPawn || isCapture) {
@@ -296,17 +313,6 @@ void Board::apply_move(const Move& move) {
     // Execute the move and update bitboards
     if (is_castling) {
         // CASTLING: Move king and rook, update 4 squares total
-        
-        // Move king in mailbox
-        sq[move.to] = p;
-        sq[move.from] = EMPTY;
-        
-        // Update king bitboards
-        pieces[pt] ^= from_bb | to_bb;  // Toggle king from->to
-        colors[color] ^= from_bb | to_bb;
-        occupied ^= from_bb | to_bb;
-
-        // Move rook
         int rook_from, rook_to;
         if (color == WHITE) {
             if (move.to == make_sq(6, 0)) { // white king-side g1
@@ -325,7 +331,22 @@ void Board::apply_move(const Move& move) {
                 rook_to   = make_sq(3, 7);  // d8
             }
         }
+
+        zobrist_key ^= Zobrist::piece_key(p, move.from);
+        zobrist_key ^= Zobrist::piece_key(p, move.to);
+        Piece rook_piece = (color == WHITE) ? WR : BR;
+        zobrist_key ^= Zobrist::piece_key(rook_piece, rook_from);
+        zobrist_key ^= Zobrist::piece_key(rook_piece, rook_to);
         
+        // Move king in mailbox
+        sq[move.to] = p;
+        sq[move.from] = EMPTY;
+        
+        // Update king bitboards
+        pieces[pt] ^= from_bb | to_bb;  // Toggle king from->to
+        colors[color] ^= from_bb | to_bb;
+        occupied ^= from_bb | to_bb;
+
         // Move rook in mailbox
         sq[rook_to] = sq[rook_from];
         sq[rook_from] = EMPTY;
@@ -350,7 +371,11 @@ void Board::apply_move(const Move& move) {
             pieces[cap_type] ^= to_bb;  // Remove captured piece
             colors[cap_color] ^= to_bb;
             occupied ^= to_bb;
+            zobrist_key ^= Zobrist::piece_key(captured, move.to);
         }
+
+        zobrist_key ^= Zobrist::piece_key(p, move.from);
+        zobrist_key ^= Zobrist::piece_key(p, move.to);
         
         // Move piece in mailbox
         sq[move.to] = p;
@@ -370,6 +395,8 @@ void Board::apply_move(const Move& move) {
             pieces[PT_PAWN] ^= cap_bb;  // Remove enemy pawn
             colors[!color] ^= cap_bb;
             occupied ^= cap_bb;
+            Piece captured = (color == WHITE) ? BP : WP;
+            zobrist_key ^= Zobrist::piece_key(captured, cap_sq);
         }
 
         // Double pawn push sets en-passant square
@@ -413,11 +440,21 @@ void Board::apply_move(const Move& move) {
             pieces[PT_PAWN] ^= to_bb;      // Remove pawn
             pieces[promo_type] ^= to_bb;   // Add promoted piece
             // Note: colors and occupied already correct
+            zobrist_key ^= Zobrist::piece_key(p, move.to);
+            zobrist_key ^= Zobrist::piece_key(promoted, move.to);
         }
+    }
+
+    if (old_ep != -1) {
+        zobrist_key ^= Zobrist::en_passant_key(old_ep);
+    }
+    if (enPassantSq != -1) {
+        zobrist_key ^= Zobrist::en_passant_key(enPassantSq);
     }
 
     // Switch side to move
     sideToMove = opposite_color(sideToMove);
+    zobrist_key ^= Zobrist::side_to_move_key();
 }
 
 Color Board::opposite_color(Color c) {

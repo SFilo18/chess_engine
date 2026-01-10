@@ -17,6 +17,7 @@ set(STONKFISH_SOURCES
     eval.cpp
     pieces.cpp
     attacks.cpp
+    zobrist.cpp
 )
 
 # Main engine (file-based)

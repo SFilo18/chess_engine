@@ -4,7 +4,7 @@
 #include <cstdlib>
 
 // ==== ATTACK DETECTION ====
-// Uses bitboards for O(1) lookups. Fast and efficient.
+// Uses bitboards for O(1) lookups. 
 
 bool is_square_attacked(const Board& board, int square, Color by_color) {
     Bitboard attackers = board.colors[by_color];

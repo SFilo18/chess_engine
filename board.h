@@ -62,6 +62,9 @@ struct Board {
     // We update this incrementally when moves are made, so it's always ready
     int eval = 0;
 
+    // Incremental Zobrist key for the current position
+    std::uint64_t zobrist_key = 0;
+
 
     // Clear the board and reset state
     void clear();
