@@ -6,7 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstdint>
-
+#include <unordered_map>
 
 #include "board.h"
 #include "eval.h"
@@ -41,6 +41,9 @@ constexpr std::uint64_t FNV_PRIME  = 1099511628211ULL;
 
 enum TTFlag { TT_EXACT = 0, TT_LOWER = 1, TT_UPPER = 2 };
 
+inline int file_of(int sq) { return sq & 7; }
+inline bool on_board(int sq) { return sq >= 0 && sq < 64; }
+using RepMap = std::unordered_map<std::uint64_t, int>;
 struct TTEntry {
     std::uint64_t key = 0;
     int depth = -1;
@@ -129,7 +132,9 @@ std::vector<Move> generate_captures(const Board& board) {
 }
 
 // Forward declaration
-int negamax(const Board& board, int depth, int alpha, int beta, int ply);
+int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap& rep_count);
+
+
 
 // Quiescence Search: Search only tactical moves until position is quiet
 // This prevents the horizon effect where we stop searching right before a big capture
@@ -197,15 +202,91 @@ int quiescence(const Board& board, int alpha, int beta) {
     return alpha;
 }
 
+// threefold repition helpers
+std::uint64_t repetition_key(const Board& b) {
+    std::uint64_t h = FNV_OFFSET;
+
+    for (int i = 0; i < 64; ++i) {
+        h ^= static_cast<std::uint8_t>(b.sq[i]) + 1;
+        h *= FNV_PRIME;
+    }
+
+    h ^= static_cast<std::uint8_t>(b.sideToMove);
+    h *= FNV_PRIME;
+
+    h ^= b.castlingRights;
+    h *= FNV_PRIME;
+
+    int ep = b.enPassantSq;
+    if (ep != -1) {
+        bool ep_capture_possible = false;
+        int f = file_of(ep);
+
+        if (b.sideToMove == WHITE) {
+            // white captures to ep from ep-7 or ep-9
+            if (f > 0) {
+                int from = ep - 9;
+                if (on_board(from) && b.sq[from] == WP) ep_capture_possible = true;
+            }
+            if (f < 7) {
+                int from = ep - 7;
+                if (on_board(from) && b.sq[from] == WP) ep_capture_possible = true;
+            }
+        } else {
+            // black captures to ep from ep+7 or ep+9
+            if (f > 0) {
+                int from = ep + 7;
+                if (on_board(from) && b.sq[from] == BP) ep_capture_possible = true;
+            }
+            if (f < 7) {
+                int from = ep + 9;
+                if (on_board(from) && b.sq[from] == BP) ep_capture_possible = true;
+            }
+        }
+
+        if (!ep_capture_possible) ep = -1;
+    }
+
+    h ^= static_cast<std::uint8_t>(ep + 1); // -1->0, 0..63->1..64
+    h *= FNV_PRIME;
+
+    return h;
+}
+
+struct RepGuard {
+    RepMap& rep;
+    std::uint64_t key;
+
+    RepGuard(RepMap& rep_, std::uint64_t key_) : rep(rep_), key(key_) {
+        rep[key] += 1;
+    }
+    //destructor
+    ~RepGuard() {
+        RepMap::iterator it = rep.find(key);
+        if (it == rep.end()) return;
+        it->second -= 1;
+        if (it->second == 0) {
+            rep.erase(it);
+        }
+    }
+};
+
 // Negamax with alpha-beta pruning and time cutoff
 // Returns score from the perspective of board.sideToMove
-int negamax(const Board& board, int depth, int alpha, int beta, int ply) {
+int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap& rep_count) {
   const int alpha_orig = alpha;
   const int beta_orig = beta;
 
   if (std::chrono::steady_clock::now() >= time_limit) {
     time_over = true;
     return evaluate_position(board);
+  }
+
+  //threefold repitition check
+  std::uint64_t rkey = repetition_key(board);
+  RepGuard rep_guard(rep_count, rkey);
+  if (rep_count[rkey] >= 3) {
+    return 0; // draw
   }
 
   std::uint64_t key = hash_board(board);
@@ -265,7 +346,7 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply) {
         next_depth += 1;
     }
 
-    int score = -negamax(child, next_depth, -beta, -alpha, ply + 1);
+    int score = -negamax(child, next_depth, -beta, -alpha, ply + 1, rep_count);
     if (time_over) break;
 
     if (score > best) {
@@ -302,6 +383,7 @@ int main(int argc, char *argv[]) {
   // Initialize lookup tables once at startup
   Attacks::init();
   init_pst();
+  RepMap rep_count;
   
   std::string history_filename;
   std::string output_filename;
@@ -324,12 +406,24 @@ int main(int argc, char *argv[]) {
   // 1) Start from initial position
   Board board;
   board.initialize_starting_position();
-
-  // 2) Load and apply move history
+  // Load and apply move history to reach current position
   std::vector<Move> history = load_history(history_filename);
-  for (const Move &m : history) {
-    board.apply_move(m);
+  for (const Move& m : history) {
+      board.apply_move(m);
+    }
+
+  // 2) Build repetition counts
+  {
+    Board tmp;
+    tmp.initialize_starting_position();
+    rep_count[repetition_key(tmp)]++;
+
+    for (const Move& m : history) {
+      tmp.apply_move(m);
+      rep_count[repetition_key(tmp)]++;
+    }
   }
+
 
   // 3) Generate legal moves from current position
   std::vector<Move> legal_moves = generate_legal_moves(board);
@@ -385,7 +479,7 @@ int main(int argc, char *argv[]) {
       Board child = board;
       child.apply_move(m);
 
-      int score = -negamax(child, depth - 1, -INF, INF, 1);
+      int score = -negamax(child, depth - 1, -INF, INF, 1, rep_count);
       if (time_over)
         break;
 
@@ -416,3 +510,4 @@ int main(int argc, char *argv[]) {
 
 // To implement Null pruning
 // seperated Perft locally for testing
+// added threefold repitition avoidance
