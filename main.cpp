@@ -307,20 +307,6 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
   int best = -INF;
   Move best_move = scored_moves[0].second;
 
-  // --- Late Move Reductions (LMR) ---
-// For quiet, non-checking moves searched later in the move list, reduce the
-// depth by a small amount (R). If the reduced search suggests the move might
-// beat alpha, re-search at full depth.
-//
-// We avoid reducing:
-//  - tactical moves (captures, promotions, en-passant)
-//  - checking moves
-//  - TT move / killer moves
-//  - positions where side to move is in check
-//
-// Reduction schedule is intentionally conservative for MAX_DEPTH=10.
-
-  int move_index = 0;
   for (const auto& pair : scored_moves) {
     const Move& m = pair.second;
 
