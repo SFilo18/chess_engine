@@ -28,6 +28,8 @@ bool time_over = false;
 
 // Killer Moves: Store 2 moves per depth that caused a beta cutoff
 Move killers[MAX_DEPTH + 1][2];
+// History Heuristic: Track good quiet moves [color][from][to]
+int history[2][64][64];
 
 // Piece values indexed directly by Piece enum (no extraction needed)
 constexpr int PIECE_VALUE[13] = {
@@ -83,7 +85,8 @@ int score_move(const Board& board, const Move& m, int depth) {
     if (m.from == killers[depth][0].from && m.to == killers[depth][0].to) return 9000;
     if (m.from == killers[depth][1].from && m.to == killers[depth][1].to) return 8000;
     
-    return 0;
+    // History heuristic for quiet moves
+    return history[board.sideToMove][m.from][m.to];
 }
 
 // Generate only capture moves (including promotions)
@@ -203,11 +206,11 @@ std::uint64_t repetition_key(const Board& b) {
             }
         } else {
             // black captures to ep from ep+7 or ep+9
-            if (f > 0) {
+            if (f < 7) {
                 int from = ep + 7;
                 if (on_board(from) && b.sq[from] == BP) ep_capture_possible = true;
             }
-            if (f < 7) {
+            if (f > 0) {
                 int from = ep + 9;
                 if (on_board(from) && b.sq[from] == BP) ep_capture_possible = true;
             }
@@ -257,12 +260,18 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
     return evaluate_position(board);
   }
 
+  // 50-move rule draw
+    if (board.halfmoveClock >= 100) {
+        return 0;
+    }
+
   //threefold repitition check
   std::uint64_t rkey = repetition_key(board);
+  // If position seen 2+ times already This move would be 3rd = draw
+    if (rep_count[rkey] >= 2) {
+        return 0;
+    }
   RepGuard rep_guard(rep_count, rkey);
-  if (rep_count[rkey] >= 3) {
-    return 0; // draw
-  }
 
   std::uint64_t key = board.zobrist_key;
   TTEntry& entry = tt_table[key & (TT_SIZE - 1)];
@@ -307,6 +316,20 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
   int best = -INF;
   Move best_move = scored_moves[0].second;
 
+  // --- Late Move Reductions (LMR) ---
+// For quiet, non-checking moves searched later in the move list, reduce the
+// depth by a small amount (R). If the reduced search suggests the move might
+// beat alpha, re-search at full depth.
+//
+// We avoid reducing:
+//  - tactical moves (captures, promotions, en-passant)
+//  - checking moves
+//  - TT move / killer moves
+//  - positions where side to move is in check
+//
+// Reduction schedule is intentionally conservative for MAX_DEPTH=10.
+
+  int move_index = 0;
   for (const auto& pair : scored_moves) {
     const Move& m = pair.second;
 
@@ -379,6 +402,9 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
         if (is_quiet) {
             killers[depth][1] = killers[depth][0];
             killers[depth][0] = m;
+            
+            // Update history heuristic
+            history[board.sideToMove][m.from][m.to] += depth * depth;
         }
         break;
     }
@@ -476,6 +502,9 @@ int main(int argc, char *argv[]) {
       killers[i][0] = killers[i][1] = {0,0,'\0'};
   }
 
+   // Clear history table
+  memset(history, 0, sizeof(history));
+
   Move best_move_overall = legal_moves[0];
   int best_score_overall = -INF;
 
@@ -531,5 +560,3 @@ int main(int argc, char *argv[]) {
 }
 
 // To implement Null pruning
-// seperated Perft locally for testing
-// added threefold repitition avoidance

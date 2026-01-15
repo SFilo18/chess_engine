@@ -4,6 +4,7 @@
 #include "pieces.h"
 #include "attacks.h"
 #include "eval.h"
+#include "zobrist.h"
 
 #include <vector>
 #include <string>
@@ -15,9 +16,10 @@ int main(int argc, char* argv[]) {
     std::string history_filename;
     std::string output_filename;
 
-    // Initialize tables
+    // Initialize ALL tables
     Attacks::init();
     init_pst();
+    Zobrist::init();
 
     // Parse args: -H history -m output
     for (int i = 1; i < argc; ++i) {
@@ -58,27 +60,11 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    // If random side is in check, restrict to king moves only
-    std::vector<Move> king_moves;
-    if (is_in_check(board)) {
-        int king_sq = find_king(board, board.sideToMove);
-        for (const Move& m : legal) {
-            if (m.from == king_sq) {
-                king_moves.push_back(m);
-            }
-        }
-    }
-
-    const std::vector<Move>* pool = &legal;
-    if (!king_moves.empty()) {
-        pool = &king_moves;
-    }
-
-    // Pick a random move from the chosen pool
+    // Pick a random move from all legal moves
     std::random_device rd;
     std::mt19937 gen(rd());
-    std::uniform_int_distribution<std::size_t> dist(0, pool->size() - 1);
-    Move chosen = (*pool)[dist(gen)];
+    std::uniform_int_distribution<std::size_t> dist(0, legal.size() - 1);
+    Move chosen = legal[dist(gen)];
 
     std::string uci = move_to_uci(chosen);
 
