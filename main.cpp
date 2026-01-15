@@ -269,7 +269,16 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
   std::uint64_t rkey = repetition_key(board);
   // If position seen 2+ times already This move would be 3rd = draw
     if (rep_count[rkey] >= 2) {
-        return 0;
+        int static_eval = evaluate_position(board);
+
+        if (static_eval > 100){
+          return -100;
+        } else if (static_eval<-100){
+          return 100;
+        }
+
+        return -10;
+
     }
   RepGuard rep_guard(rep_count, rkey);
 
@@ -277,7 +286,8 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
   TTEntry& entry = tt_table[key & (TT_SIZE - 1)];
 
   // Transposition table probe
-  if (entry.key == key && entry.depth >= depth) {
+  // skip if repetition occurred
+  if (entry.key == key && entry.depth >= depth && rep_count[rkey]==1) {
     if (entry.flag == TT_EXACT) return entry.score;
     if (entry.flag == TT_LOWER && entry.score >= beta) return entry.score;
     if (entry.flag == TT_UPPER && entry.score <= alpha) return entry.score;
@@ -292,9 +302,16 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
 
   std::vector<Move> moves = generate_legal_moves(board);
   if (moves.empty()) {
-    int leaf_score = in_check ? (-MATE_SCORE + ply) : 0;
+    int leaf_score;
+    if (in_check) {
+      leaf_score = - MATE_SCORE + ply;
+    } else {
+      //stalemate: return positive score for stalemated side
+      // this penalizes side that delivered stalemate
+      leaf_score= 500;
+    }
     if (!time_over) {
-        store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
+      store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
     }
     return leaf_score;
   }
@@ -355,7 +372,7 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
     int next_depth = depth - 1;
 
     // Existing check extension (keep yours)
-    if (in_check && next_depth < depth) {
+    if (gives_check) {
         next_depth += 1;
     }
 
