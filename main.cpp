@@ -448,6 +448,7 @@ int main(int argc, char *argv[]) {
       board.apply_move(m);
     }
 
+
   // 2) Build repetition counts
   {
     Board tmp;
@@ -482,7 +483,7 @@ int main(int argc, char *argv[]) {
 
   // 4) Set up time control: 8.5 seconds from now
   auto start = std::chrono::steady_clock::now();
-  time_limit = start + std::chrono::milliseconds(8500);
+  time_limit = start + std::chrono::milliseconds(8900);
   time_over = false;
   
   // Clear killers
@@ -495,11 +496,15 @@ int main(int argc, char *argv[]) {
 
   // 5) Iterative deepening
   for (int depth = 1; depth <= MAX_DEPTH; ++depth) {
-    if (time_over)
-      break;
+    //debug
+    //if (time_over) {
+        //std::cerr << "Time over before depth " << depth << "\n";
+        //break;
+    //}
 
     Move best_move_this_depth = legal_moves[0];
     int best_score_this_depth = -INF;
+    int moves_searched = 0;  
 
     for (const Move &m : legal_moves) {
       if (time_over)
@@ -518,19 +523,35 @@ int main(int argc, char *argv[]) {
       int score = -negamax(child, depth - 1, -INF, INF, 1, rep_count);
       if (time_over)
         break;
+      
+      moves_searched++;  //deb
+      
+      // debug
+      //if (depth == 1) {
+          //std::cerr << "  d1 " << move_to_uci(m) << " = " << score << "\n";
+      //}
 
       if (score > best_score_this_depth) {
         best_score_this_depth = score;
         best_move_this_depth = m;
       }
     }
+    //debug
+    //std::cerr << "Depth " << depth << " searched " << moves_searched 
+              //<< " moves, best=" << move_to_uci(best_move_this_depth)
+              //<< " score=" << best_score_this_depth 
+              //<< " time_over=" << time_over << "\n";
 
     // Only update the global best if we finished this depth
-    if (!time_over) {
+    if (!time_over && moves_searched>0) {
       best_move_overall = best_move_this_depth;
       best_score_overall = best_score_this_depth;
     }
   }
+
+  //debug
+  //std::cerr << "Best move: " << move_to_uci(best_move_overall) 
+          //<< " score: " << best_score_overall << "\n";
 
   // 6) Output best move in UCI format
   std::string best_move_uci = move_to_uci(best_move_overall);
