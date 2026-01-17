@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
+#include <cstring>
+#include <filesystem>
 
 #include "board.h"
 #include "eval.h"
@@ -28,6 +30,8 @@ bool time_over = false;
 
 // Killer Moves: Store 2 moves per depth that caused a beta cutoff
 Move killers[MAX_DEPTH + 1][2];
+// History Heuristic: Track good quiet moves [color][from][to]
+int history[2][64][64];
 
 // Piece values indexed directly by Piece enum (no extraction needed)
 constexpr int PIECE_VALUE[13] = {
@@ -49,8 +53,60 @@ struct TTEntry {
     Move best{0, 0, '\0'};
 };
 
-constexpr std::size_t TT_SIZE = 1 << 19; // 524288 buckets ~ a few MB
+constexpr std::size_t TT_SIZE = 1 << 20; // ~ 25MB on disk
 std::vector<TTEntry> tt_table(TT_SIZE);
+
+// Global for executable directory path (set in main)
+std::filesystem::path exe_dir;
+
+// Get path for TT file (next to executable)
+std::string get_tt_filepath() {
+    std::filesystem::path tt_file = exe_dir / "stonkfish_tt.bin";
+    return tt_file.string();
+}
+
+// Get path for history file (next to executable)
+std::string get_history_filepath() {
+    std::filesystem::path hist_file = exe_dir / "stonkfish_hist.bin";
+    return hist_file.string();
+}
+
+// TT Persistence: Load transposition table from binary file
+void load_tt_from_file(const std::string& filepath) {
+    std::ifstream in(filepath, std::ios::binary);
+    if (!in) return; // File doesn't exist yet (first move)
+    
+    for (std::size_t i = 0; i < TT_SIZE; ++i) {
+        in.read(reinterpret_cast<char*>(&tt_table[i]), sizeof(TTEntry));
+        if (!in) break; // EOF or error
+    }
+}
+
+// TT Persistence: Save transposition table to binary file
+void save_tt_to_file(const std::string& filepath) {
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out) return;
+    
+    for (std::size_t i = 0; i < TT_SIZE; ++i) {
+        out.write(reinterpret_cast<const char*>(&tt_table[i]), sizeof(TTEntry));
+    }
+}
+
+// History Persistence: Load history table from binary file
+void load_history_from_file(const std::string& filepath) {
+    std::ifstream in(filepath, std::ios::binary);
+    if (!in) return; // File doesn't exist yet (first move)
+    
+    in.read(reinterpret_cast<char*>(history), sizeof(history));
+}
+
+// History Persistence: Save history table to binary file
+void save_history_to_file(const std::string& filepath) {
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out) return;
+    
+    out.write(reinterpret_cast<const char*>(history), sizeof(history));
+}
 
 inline bool same_move(const Move& a, const Move& b) {
     return a.from == b.from && a.to == b.to && a.promo == b.promo;
@@ -83,7 +139,8 @@ int score_move(const Board& board, const Move& m, int depth) {
     if (m.from == killers[depth][0].from && m.to == killers[depth][0].to) return 9000;
     if (m.from == killers[depth][1].from && m.to == killers[depth][1].to) return 8000;
     
-    return 0;
+    // History heuristic for quiet moves
+    return history[board.sideToMove][m.from][m.to];
 }
 
 // Generate only capture moves (including promotions)
@@ -257,18 +314,34 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
     return evaluate_position(board);
   }
 
+  // 50-move rule draw
+    if (board.halfmoveClock >= 100) {
+        return 0;
+    }
+
   //threefold repitition check
   std::uint64_t rkey = repetition_key(board);
+  // If position seen 2+ times already This move would be 3rd = draw
+    if (rep_count[rkey] >= 2) {
+        int static_eval = evaluate_position(board);
+
+        if (static_eval > 100){
+          return -100;
+        } else if (static_eval<-100){
+          return 100;
+        }
+
+        return -10;
+
+    }
   RepGuard rep_guard(rep_count, rkey);
-  if (rep_count[rkey] >= 3) {
-    return 0; // draw
-  }
 
   std::uint64_t key = board.zobrist_key;
   TTEntry& entry = tt_table[key & (TT_SIZE - 1)];
 
   // Transposition table probe
-  if (entry.key == key && entry.depth >= depth) {
+  // skip if repetition occurred
+  if (entry.key == key && entry.depth >= depth && rep_count[rkey]==1) {
     if (entry.flag == TT_EXACT) return entry.score;
     if (entry.flag == TT_LOWER && entry.score >= beta) return entry.score;
     if (entry.flag == TT_UPPER && entry.score <= alpha) return entry.score;
@@ -283,9 +356,16 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
 
   std::vector<Move> moves = generate_legal_moves(board);
   if (moves.empty()) {
-    int leaf_score = in_check ? (-MATE_SCORE + ply) : 0;
+    int leaf_score;
+    if (in_check) {
+      leaf_score = - MATE_SCORE + ply;
+    } else {
+      //stalemate: return positive score for stalemated side
+      // this penalizes side that delivered stalemate
+      leaf_score= 50;
+    }
     if (!time_over) {
-        store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
+      store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
     }
     return leaf_score;
   }
@@ -346,7 +426,7 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
     int next_depth = depth - 1;
 
     // Existing check extension (keep yours)
-    if (in_check && next_depth < depth) {
+    if (gives_check) {
         next_depth += 1;
     }
 
@@ -393,6 +473,9 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
         if (is_quiet) {
             killers[depth][1] = killers[depth][0];
             killers[depth][0] = m;
+            
+            // Update history heuristic
+            history[board.sideToMove][m.from][m.to] += depth * depth;
         }
         break;
     }
@@ -419,6 +502,17 @@ int main(int argc, char *argv[]) {
   Attacks::init();
   init_pst();
   Zobrist::init();
+  
+  // Get the directory where the executable is located
+  exe_dir = std::filesystem::path(argv[0]).parent_path();
+  if (exe_dir.empty()) exe_dir = "."; // Fallback to current directory
+  
+  // Load TT and history from files (persists across moves for stronger play)
+  std::string tt_path = get_tt_filepath();
+  std::string hist_path = get_history_filepath();
+  load_tt_from_file(tt_path);
+  load_history_from_file(hist_path);
+  
   RepMap rep_count;
   
   std::string history_filename;
@@ -443,8 +537,19 @@ int main(int argc, char *argv[]) {
   Board board;
   board.initialize_starting_position();
   // Load and apply move history to reach current position
-  std::vector<Move> history = load_history(history_filename);
-  for (const Move& m : history) {
+  std::vector<Move> move_history = load_history(history_filename);
+  
+  // If history is empty or has one move it is the first call
+  if (move_history.size() <= 1) {
+      // Clear TT and history tables for fresh game
+      std::fill(tt_table.begin(), tt_table.end(), TTEntry{});
+      std::memset(history, 0, sizeof(history));
+      // Delete old cache files to prevent stale data
+      std::filesystem::remove(tt_path);
+      std::filesystem::remove(hist_path);
+  }
+  
+  for (const Move& m : move_history) {
       board.apply_move(m);
     }
 
@@ -455,7 +560,7 @@ int main(int argc, char *argv[]) {
     tmp.initialize_starting_position();
     rep_count[repetition_key(tmp)]++;
 
-    for (const Move& m : history) {
+    for (const Move& m : move_history) {
       tmp.apply_move(m);
       rep_count[repetition_key(tmp)]++;
     }
@@ -491,6 +596,8 @@ int main(int argc, char *argv[]) {
       killers[i][0] = killers[i][1] = {0,0,'\0'};
   }
 
+
+
   Move best_move_overall = legal_moves[0];
   int best_score_overall = -INF;
 
@@ -509,13 +616,6 @@ int main(int argc, char *argv[]) {
     for (const Move &m : legal_moves) {
       if (time_over)
         break;
-
-      // Check: Don't start new move evaluation if less than 1s remaining AND at depth 5+
-      auto now = std::chrono::steady_clock::now();
-      auto remaining = std::chrono::milliseconds(8500) - (now - start);
-      if (depth >= 5 && remaining < std::chrono::milliseconds(1000)) {
-        break;  // Not enough time for this move
-      }
 
       Board child = board;
       child.apply_move(m);
@@ -562,9 +662,11 @@ int main(int argc, char *argv[]) {
   }
   out << best_move_uci << '\n';
 
+  // Save TT and history to files for next move
+  save_tt_to_file(tt_path);
+  save_history_to_file(hist_path);
+
   return 0;
 }
 
 // To implement Null pruning
-// seperated Perft locally for testing
-// added threefold repitition avoidance
