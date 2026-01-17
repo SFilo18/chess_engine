@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
+#include <cstring>
+#include <filesystem>
 
 #include "board.h"
 #include "eval.h"
@@ -51,8 +53,60 @@ struct TTEntry {
     Move best{0, 0, '\0'};
 };
 
-constexpr std::size_t TT_SIZE = 1 << 19; // 524288 buckets ~ a few MB
+constexpr std::size_t TT_SIZE = 1 << 20; // ~ 25MB on disk
 std::vector<TTEntry> tt_table(TT_SIZE);
+
+// Global for executable directory path (set in main)
+std::filesystem::path exe_dir;
+
+// Get path for TT file (next to executable)
+std::string get_tt_filepath() {
+    std::filesystem::path tt_file = exe_dir / "stonkfish_tt.bin";
+    return tt_file.string();
+}
+
+// Get path for history file (next to executable)
+std::string get_history_filepath() {
+    std::filesystem::path hist_file = exe_dir / "stonkfish_hist.bin";
+    return hist_file.string();
+}
+
+// TT Persistence: Load transposition table from binary file
+void load_tt_from_file(const std::string& filepath) {
+    std::ifstream in(filepath, std::ios::binary);
+    if (!in) return; // File doesn't exist yet (first move)
+    
+    for (std::size_t i = 0; i < TT_SIZE; ++i) {
+        in.read(reinterpret_cast<char*>(&tt_table[i]), sizeof(TTEntry));
+        if (!in) break; // EOF or error
+    }
+}
+
+// TT Persistence: Save transposition table to binary file
+void save_tt_to_file(const std::string& filepath) {
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out) return;
+    
+    for (std::size_t i = 0; i < TT_SIZE; ++i) {
+        out.write(reinterpret_cast<const char*>(&tt_table[i]), sizeof(TTEntry));
+    }
+}
+
+// History Persistence: Load history table from binary file
+void load_history_from_file(const std::string& filepath) {
+    std::ifstream in(filepath, std::ios::binary);
+    if (!in) return; // File doesn't exist yet (first move)
+    
+    in.read(reinterpret_cast<char*>(history), sizeof(history));
+}
+
+// History Persistence: Save history table to binary file
+void save_history_to_file(const std::string& filepath) {
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out) return;
+    
+    out.write(reinterpret_cast<const char*>(history), sizeof(history));
+}
 
 inline bool same_move(const Move& a, const Move& b) {
     return a.from == b.from && a.to == b.to && a.promo == b.promo;
@@ -206,11 +260,11 @@ std::uint64_t repetition_key(const Board& b) {
             }
         } else {
             // black captures to ep from ep+7 or ep+9
-            if (f < 7) {
+            if (f > 0) {
                 int from = ep + 7;
                 if (on_board(from) && b.sq[from] == BP) ep_capture_possible = true;
             }
-            if (f > 0) {
+            if (f < 7) {
                 int from = ep + 9;
                 if (on_board(from) && b.sq[from] == BP) ep_capture_possible = true;
             }
@@ -308,7 +362,7 @@ int negamax(const Board& board, int depth, int alpha, int beta, int ply, RepMap&
     } else {
       //stalemate: return positive score for stalemated side
       // this penalizes side that delivered stalemate
-      leaf_score= 500;
+      leaf_score= 50;
     }
     if (!time_over) {
       store_tt(key, depth, leaf_score, TT_EXACT, Move{0, 0, '\0'});
@@ -448,6 +502,17 @@ int main(int argc, char *argv[]) {
   Attacks::init();
   init_pst();
   Zobrist::init();
+  
+  // Get the directory where the executable is located
+  exe_dir = std::filesystem::path(argv[0]).parent_path();
+  if (exe_dir.empty()) exe_dir = "."; // Fallback to current directory
+  
+  // Load TT and history from files (persists across moves for stronger play)
+  std::string tt_path = get_tt_filepath();
+  std::string hist_path = get_history_filepath();
+  load_tt_from_file(tt_path);
+  load_history_from_file(hist_path);
+  
   RepMap rep_count;
   
   std::string history_filename;
@@ -472,10 +537,22 @@ int main(int argc, char *argv[]) {
   Board board;
   board.initialize_starting_position();
   // Load and apply move history to reach current position
-  std::vector<Move> history = load_history(history_filename);
-  for (const Move& m : history) {
+  std::vector<Move> move_history = load_history(history_filename);
+  
+  // If history is empty or has one move it is the first call
+  if (move_history.size() <= 1) {
+      // Clear TT and history tables for fresh game
+      std::fill(tt_table.begin(), tt_table.end(), TTEntry{});
+      std::memset(history, 0, sizeof(history));
+      // Delete old cache files to prevent stale data
+      std::filesystem::remove(tt_path);
+      std::filesystem::remove(hist_path);
+  }
+  
+  for (const Move& m : move_history) {
       board.apply_move(m);
     }
+
 
   // 2) Build repetition counts
   {
@@ -483,7 +560,7 @@ int main(int argc, char *argv[]) {
     tmp.initialize_starting_position();
     rep_count[repetition_key(tmp)]++;
 
-    for (const Move& m : history) {
+    for (const Move& m : move_history) {
       tmp.apply_move(m);
       rep_count[repetition_key(tmp)]++;
     }
@@ -511,7 +588,7 @@ int main(int argc, char *argv[]) {
 
   // 4) Set up time control: 8.5 seconds from now
   auto start = std::chrono::steady_clock::now();
-  time_limit = start + std::chrono::milliseconds(8500);
+  time_limit = start + std::chrono::milliseconds(8900);
   time_over = false;
   
   // Clear killers
@@ -519,30 +596,26 @@ int main(int argc, char *argv[]) {
       killers[i][0] = killers[i][1] = {0,0,'\0'};
   }
 
-   // Clear history table
-  memset(history, 0, sizeof(history));
+
 
   Move best_move_overall = legal_moves[0];
   int best_score_overall = -INF;
 
   // 5) Iterative deepening
   for (int depth = 1; depth <= MAX_DEPTH; ++depth) {
-    if (time_over)
-      break;
+    //debug
+    //if (time_over) {
+        //std::cerr << "Time over before depth " << depth << "\n";
+        //break;
+    //}
 
     Move best_move_this_depth = legal_moves[0];
     int best_score_this_depth = -INF;
+    int moves_searched = 0;  
 
     for (const Move &m : legal_moves) {
       if (time_over)
         break;
-
-      // Check: Don't start new move evaluation if less than 1s remaining AND at depth 5+
-      auto now = std::chrono::steady_clock::now();
-      auto remaining = std::chrono::milliseconds(8500) - (now - start);
-      if (depth >= 5 && remaining < std::chrono::milliseconds(1000)) {
-        break;  // Not enough time for this move
-      }
 
       Board child = board;
       child.apply_move(m);
@@ -550,19 +623,35 @@ int main(int argc, char *argv[]) {
       int score = -negamax(child, depth - 1, -INF, INF, 1, rep_count);
       if (time_over)
         break;
+      
+      moves_searched++;  //deb
+      
+      // debug
+      //if (depth == 1) {
+          //std::cerr << "  d1 " << move_to_uci(m) << " = " << score << "\n";
+      //}
 
       if (score > best_score_this_depth) {
         best_score_this_depth = score;
         best_move_this_depth = m;
       }
     }
+    //debug
+    //std::cerr << "Depth " << depth << " searched " << moves_searched 
+              //<< " moves, best=" << move_to_uci(best_move_this_depth)
+              //<< " score=" << best_score_this_depth 
+              //<< " time_over=" << time_over << "\n";
 
     // Only update the global best if we finished this depth
-    if (!time_over) {
+    if (!time_over && moves_searched>0) {
       best_move_overall = best_move_this_depth;
       best_score_overall = best_score_this_depth;
     }
   }
+
+  //debug
+  //std::cerr << "Best move: " << move_to_uci(best_move_overall) 
+          //<< " score: " << best_score_overall << "\n";
 
   // 6) Output best move in UCI format
   std::string best_move_uci = move_to_uci(best_move_overall);
@@ -572,6 +661,10 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   out << best_move_uci << '\n';
+
+  // Save TT and history to files for next move
+  save_tt_to_file(tt_path);
+  save_history_to_file(hist_path);
 
   return 0;
 }
