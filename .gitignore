@@ -33,6 +33,10 @@ stonkfish.exe
 *.out
 
 # Lichess file
+move.txt
+my_bot
+random_bot
+play_game.sh
 *.yml
 uci_main.cpp
 lichess_bot.py
