@@ -1,14 +1,16 @@
 #include "zobrist.h"
-
+//motivation: can save compute time by referencing to transpositon table instead of re-evalutating an already seen position
+//relies on 64 bit integer comparison rather than full board comparison, random ints used to reduce likelyhood of collisions between keys of different board states and clstering of position in TTable
 namespace {
 
 std::uint64_t splitmix64(std::uint64_t& state) {
-    std::uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-    return z ^ (z >> 31);
+    std::uint64_t z = (state += 0x9e3779b97f4a7c15ULL); //adding a fixed constant to make sure successive outputs are well distrbuted on the 64 bit space
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL; 
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL; // mixing twice to improve quality of random int
+    return z ^ (z >> 31); //ensuring uniformity in random distribution
 }
 
+// random keys representing board states
 std::uint64_t piece_square[13][64];
 std::uint64_t side_to_move_key_value = 0;
 std::uint64_t castling_keys[4];
@@ -17,12 +19,12 @@ bool initialized = false;
 
 } // namespace
 
-void Zobrist::init() {
+void Zobrist::init() { //generating deterministic 64bit random ints for every component of the chess position
     if (initialized) {
         return;
     }
 
-    std::uint64_t seed = 0xC0FFEE1234ABCDEFULL;
+    std::uint64_t seed = 0x123456789ABCDEF0ULL; //fixed seed to ensure deterministic behaviour (i.e. same hash across runs)
     for (int p = 0; p < 13; ++p) {
         for (int sq = 0; sq < 64; ++sq) {
             piece_square[p][sq] = splitmix64(seed);
@@ -44,8 +46,10 @@ std::uint64_t Zobrist::hash_board(const Board& b) {
 }
 
 std::uint64_t Zobrist::hash_board_with_ep(const Board& b, int ep_square) {
+    //builds the hash by computing the XOR of the random keys for every  piece on every square
     init();
 
+    //start at 0 for each square containing a piece, XOR it with its preassigned random key
     std::uint64_t h = 0;
     for (int sq = 0; sq < 64; ++sq) {
         Piece p = b.sq[sq];
@@ -69,7 +73,7 @@ std::uint64_t Zobrist::hash_board_with_ep(const Board& b, int ep_square) {
 
     return h;
 }
-
+// helper functions to aid in incremental updationg of the hash in O(1) time
 std::uint64_t Zobrist::piece_key(Piece p, int sq) {
     if (p == EMPTY || sq < 0 || sq >= 64) {
         return 0;
